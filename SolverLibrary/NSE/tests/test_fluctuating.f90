@@ -21,7 +21,7 @@ program test_fluctuating
       int(z'bc57ac4c',int64),int(z'9b00dbd8',int64)])) error stop 'Philox known-answer failed'
   sim%nx=4; sim%ny=4; sim%nz=4; sim%nghost=3
   call update_derived_config(sim)
-  nse%fh_enabled=.true.; nse%fh_boltzmann_number=1.e-5_dp
+  nse%viscosity_model='constant'; nse%fh_enabled=.true.; nse%fh_boltzmann_number=1.e-5_dp
   nse%reynolds=100; nse%viscous_scheme='central6'; dt=0.01_dp
   if (command_argument_count()>0) then
     call get_command_argument(1,failure)
@@ -86,7 +86,7 @@ program test_fluctuating
   nse%fh_enabled=.false.; rhs=0
   call add_fh_noise(q,rhs,dt,sim,nse,1,4,1,4)
   if (maxval(abs(rhs))>0) error stop 'disabled noise changed RHS'
-  nse%fh_enabled=.true.
+  nse%viscosity_model='constant'; nse%fh_enabled=.true.
   ! Arbitrary non-axis-aligned velocity probe: test w^T B B^T w = -2 beta T w^T L w / V.
   pi=acos(-1.0_dp)
   do k=-2,7

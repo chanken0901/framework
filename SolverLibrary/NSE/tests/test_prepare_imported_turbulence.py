@@ -129,7 +129,7 @@ class PrepareImportedTurbulenceTests(unittest.TestCase):
                     np.testing.assert_allclose(read_slf(merged).data,expected,rtol=0,atol=2e-11)
             # Direct namelist invocation must not silently use destination Re.
             legacy = root/"legacy.slf"
-            legacy.write_bytes(portable.read_bytes()[:-80])
+            legacy.write_bytes(portable.read_bytes()[:-len(read_parameters(portable))])
             rejected = root/"rejected"; rejected.mkdir()
             log = run(rejected,text.replace("&simulation",f"&simulation\n restart_file='{legacy.as_posix()}',"),
                       commands["cpu"],False)
@@ -212,6 +212,30 @@ class PrepareImportedTurbulenceTests(unittest.TestCase):
             self.assertEqual(read_parameters(target), parameters_from_input(inp))
             with self.assertRaisesRegex(ValueError, "gamma disagrees"):
                 prepare_imported_turbulence(target,root/"other.slf",gamma=1.6)
+
+
+    def test_sutherland_metadata_survives_preparation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            inp=root/'input.dat'
+            inp.write_text('''&nse
+ gamma=1.4,reynolds=100,prandtl=.72,rho0=1,mach=.3,viscous_scheme='central6',
+ viscosity_model='sutherland',viscosity_temperature_ref=.7,sutherland_ratio=.5
+/
+''')
+            parameters=parameters_from_input(inp)
+            self.assertEqual(len(parameters),128)
+            self.assertEqual(parameters[:8],b'NSEPAR2\0')
+            self.assertEqual(struct.unpack('<2d',parameters[-16:]),(.7,.5))
+            field=np.zeros((2,2,2,5));field[:,:,:,0]=1;field[:,:,:,4]=2.5
+            source=root/'field_000007.slf'
+            write_global_slf(source,field,list(NAMES),7,.25,(0,0,0),(1,1,1))
+            with source.open('ab') as stream:
+                stream.write(parameters)
+            target=root/'portable.slf'
+            prepare_imported_turbulence(source,target)
+            self.assertEqual(read_parameters(target),parameters)
+            np.testing.assert_array_equal(read_slf(target).data,field)
 
 
 if __name__ == "__main__":

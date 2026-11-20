@@ -84,8 +84,10 @@ theta = p/rho
 
 ### 3.3 粘性応力と熱伝導
 
-`viscous_scheme: central6`では、一定粘性係数、Stokesの仮定、Fourier熱伝導を
-用いる。粘性応力の無次元形を
+`viscous_scheme: central6`または`fv2`では、Stokesの仮定とFourier熱伝導を
+用いる。粘性モデルの既定値は`viscosity_model: sutherland`であり、温度に応じて
+粘性係数と熱伝導係数が変化する。[設定・係数の定義](../physics/NSE_TRANSPORT.md)を参照。
+以下は`viscosity_model: constant`を明示した場合の式である。粘性応力の無次元形を
 
 ```text
 tau_ij = partial(u_i)/partial(x_j)
@@ -107,8 +109,9 @@ energy:
   ]
 ```
 
-である。密度方程式には粘性項を加えない。輸送係数の温度依存性、Sutherland則、
-バルク粘性は実装していない。
+である。Sutherlandの場合は係数を微分の内側に置き、
+`div(mu(theta)*tau)`と`div(mu(theta)*tau.u + kappa(theta)*grad(theta))`を評価する。
+密度方程式には粘性項を加えない。独立したバルク粘性係数は実装していない。
 
 ### 3.4 Forcing源項
 

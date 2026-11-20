@@ -18,6 +18,7 @@
 
 ## 物理設定・数値計算
 
+- [粘性・熱伝導：Sutherlandの既定値と温度の単位](physics/NSE_TRANSPORT.md)
 - [揺らぎ拡張：周期／無反射、外部雑音なし／輸送熱浴](physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)
 - [HITと分散FFT](physics/NSE_HIT_DISTRIBUTED_FFT.md)
 - [Forcing](physics/NSE_FORCING.md)／[ターゲットの指定](physics/NSE_FORCING_TARGET.md)

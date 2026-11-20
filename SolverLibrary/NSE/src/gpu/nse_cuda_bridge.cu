@@ -54,6 +54,10 @@ constexpr int boundary_face_z_max = 5;
 thread_local std::string last_error;
 
 struct GridView {
+  bool variable_viscosity = true;
+  double viscosity_temperature_ref = 1.0;
+  double sutherland_ratio = 110.4/273.15;
+  double transport_gamma = 1.4;
   const double* axis_center[3]{};
   const double* axis_width[3]{};
   const double* axis_keep6_metric[3]{};
@@ -68,6 +72,12 @@ struct GridView {
   int nz_total;
   std::size_t cell_count;
 };
+
+__device__ inline double viscosity_ratio(const GridView& g, double temperature) {
+  if(!g.variable_viscosity) return 1.0;
+  const double r=temperature/g.viscosity_temperature_ref;
+  return sqrt(r)*(r/(r+g.sutherland_ratio))*(1+g.sutherland_ratio);
+}
 
 struct BoundaryView {
   int type[boundary_face_count]{};
@@ -890,10 +900,20 @@ __global__ void wave_speed_kernel(
       fmax(fabs(v) + sound_speed, fabs(w) + sound_speed));
   double rate = convective_rate;
   if (viscous_enabled) {
-    constexpr double d2_spectral_radius = 272.0 / 45.0;
+    const double d2_spectral_radius = grid.variable_viscosity ? 299.0/45.0 : 272.0/45.0;
     constexpr double diffusion_stability_radius = 2.0;
+    double maximum_mu_ratio=viscosity_ratio(grid,pressure/rho);
+    if(grid.variable_viscosity) {
+      for(int d=0;d<3;++d) for(int r=-3;r<=3;++r) {
+        int p[3]={i+grid.nghost,j+grid.nghost,k+grid.nghost};p[d]+=r;
+        double nr,nu,nv,nw,np;
+        primitive_state(q,grid,cell_index(grid,p[0],p[1],p[2]),gamma,small_rho,small_p,nr,nu,nv,nw,np);
+        maximum_mu_ratio=fmax(maximum_mu_ratio,viscosity_ratio(grid,np/nr));
+      }
+    }
     const double maximum_diffusivity =
-        fmax(4.0 / 3.0, gamma / prandtl) / (reynolds * rho);
+        fmax(grid.variable_viscosity ? 4.0 : 4.0/3.0, gamma/prandtl)
+        * maximum_mu_ratio / (reynolds*rho);
     const double diffusion_rate =
         d2_spectral_radius * maximum_diffusivity
         * (inverse_dx * inverse_dx
@@ -985,6 +1005,8 @@ __device__ inline double energy_quadratic(
   return value;
 }
 
+#include "nse_cuda_variable_viscosity.cuh"
+
 __device__ inline double viscous_energy_work_cuda(
     const double* primitive, const GridView& grid,
     int i, int j, int k, double idx, double idy, double idz) {
@@ -1041,6 +1063,7 @@ __global__ void mapped_stress_kernel(const double* primitive,double* flux,GridVi
     for(int v=0;v<4;++v) grad[v][d]+=c[r-1]*(primitive[ip+v*g.cell_count]-primitive[im+v*g.cell_count])
         /g.axis_keep6_metric[d][xyz[d]];
   }
+  mu*=viscosity_ratio(g,primitive[linear+3*g.cell_count]);
   const double trace=grad[0][0]+grad[1][1]+grad[2][2];
   for(int d=0;d<3;++d) {
     double energy=mu*heat*grad[3][d];
@@ -1089,6 +1112,11 @@ __global__ void viscous_central6_kernel(
   const int j = static_cast<int>(jk % grid.ny) + grid.nghost;
   const int k = static_cast<int>(jk / grid.ny) + grid.nghost;
   const std::size_t center = cell_index(grid, i, j, k);
+  if(grid.variable_viscosity) {
+    variable_viscous_rhs(primitive,rhs,grid,i,j,k,inverse_reynolds,
+        gamma*inverse_prandtl/(gamma-1),inverse_dx,inverse_dy,inverse_dz);
+    return;
+  }
   const double* u_field = primitive;
   const double* v_field = primitive + grid.cell_count;
   const double* w_field = primitive + 2 * grid.cell_count;
@@ -1570,10 +1598,15 @@ __global__ void watanabe_statistics_kernel(const double* q, double* values, Grid
     for (int a=0;a<3;++a) for (int b=0;b<3;++b)
       gradient[a][b] = velocity_derivative(q,grid,i,j,k,a+1,b,spacing[b],small_rho);
     const double div = gradient[0][0]+gradient[1][1]+gradient[2][2];
+    const double kinetic=.5*(q[cell+grid.cell_count]*q[cell+grid.cell_count]+
+        q[cell+2*grid.cell_count]*q[cell+2*grid.cell_count]+
+        q[cell+3*grid.cell_count]*q[cell+3*grid.cell_count])/rho;
+    const double temperature=(grid.transport_gamma-1)*(q[cell+4*grid.cell_count]-kinetic)/rho;
+    const double mu=viscosity_ratio(grid,temperature)/reynolds;
     double dissipation = 0.0;
     for (int a=0;a<3;++a) for (int b=0;b<3;++b) {
       const double strain = 0.5*(gradient[a][b]+gradient[b][a])-(a==b ? div/3.0 : 0.0);
-      dissipation += 2.0*strain*strain/reynolds;
+      dissipation += 2.0*mu*strain*strain;
     }
     values[n] = dissipation;
   }
@@ -3396,6 +3429,7 @@ NSE_CUDA_EXPORT int nse_cuda_compute_dt(void* handle, double* dt) {
   }
 
   if (!validate_state(context, 0)) return 1;
+  if (context->grid.variable_viscosity && context->viscous_enabled && !launch_boundary(context)) return 1;
   wave_speed_kernel<<<block_count(context->physical_count), 256>>>(
       context->q,
       context->speed,
@@ -3507,10 +3541,23 @@ NSE_CUDA_EXPORT int nse_cuda_upload_axis(void* handle, int axis, int n,
   return 0;
 }
 
+NSE_CUDA_EXPORT int nse_cuda_configure_transport(void* handle, int variable, double tref, double s) {
+  auto* c=static_cast<NseCudaContext*>(handle);
+  if(!c || (variable!=0 && variable!=1) || !std::isfinite(tref) || tref<=0 ||
+      !std::isfinite(s) || s<0 || (c->fh_enabled && variable)) {
+    set_error("invalid viscosity model or reference temperature"); return 1;
+  }
+  c->grid.variable_viscosity=variable!=0;
+  c->grid.viscosity_temperature_ref=tref;
+  c->grid.sutherland_ratio=s;
+  c->grid.transport_gamma=c->gamma;
+  return 0;
+}
+
 NSE_CUDA_EXPORT int nse_cuda_configure_fh(void* handle, double beta, int seed, int step, const int* modes) {
   auto* c=static_cast<NseCudaContext*>(handle);
   if(!c || !std::isfinite(beta) || beta<0 || seed<0 || step<0 || c->fh_enabled ||
-      !c->viscous_enabled) {
+      !c->viscous_enabled || c->grid.variable_viscosity) {
     set_error("invalid LLNS CUDA configuration"); return 1;
   }
   if(!modes) { set_error("Missing LLNS boundary models"); return 1; }

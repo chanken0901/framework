@@ -16,6 +16,8 @@ module mod_nse_checkpoint
     ! time,gamma,Re,Pr,rho0,mach,bounds(6),stretch(3)
     real(dp) :: r(15)
     integer :: shape4(4),ghost,nparts,rank
+    character(32) :: transport_model="constant"
+    real(dp) :: transport(2)=[1._dp,110.4_dp/273.15_dp]
   end type
 contains
   integer function visc_code(nse) result(code)
@@ -54,7 +56,9 @@ contains
     character(*), intent(in) :: path
     type(piece_header), intent(out) :: p
     character(8) :: mark
-    integer :: u,ios,i
+    integer :: u,ios,i,physics_bytes
+    character(32) :: transport_model
+    real(dp) :: transport(2)
     integer(int32) :: version,dtype,ndim,shp(4),meta(8),nv
     real(dp) :: time,bounds(6),physics(5)
     character(32) :: name,viscous
@@ -78,12 +82,25 @@ contains
     if(cells>(huge(cells)-data_pos-300)/40/shp(3)) error stop 'SLF field size overflow'
     trailer=data_pos+40*cells*shp(3)
     read(u,pos=trailer,iostat=ios) mark,physics,viscous
-    if(ios/=0.or.mark/='NSEPAR1'//achar(0)) error stop 'Restart SLF lacks physical metadata'
+    if(ios/=0) error stop 'Restart SLF lacks physical metadata'
+    physics_bytes=80;transport_model='constant';transport=[1._dp,110.4_dp/273.15_dp]
+    if(mark=='NSEPAR2'//achar(0)) then
+      physics_bytes=128
+      read(u,iostat=ios) transport_model,transport
+      if(ios/=0) error stop 'Truncated restart transport metadata'
+    else if(mark/='NSEPAR1'//achar(0)) then
+      error stop 'Restart SLF lacks physical metadata'
+    end if
+    if(transport_model/='constant'.and.transport_model/='sutherland') error stop 'Invalid restart transport model'
+    if(.not.all(ieee_is_finite(transport))) error stop 'Nonfinite restart transport'
+    if(transport(1)<=0.or.transport(2)<0) error stop 'Invalid restart transport parameters'
+    p%transport_model=transport_model;p%transport=transport
     if(meta(8)==0) then
       inquire(unit=u,size=bytes)
       close(u)
-      if(bytes/=trailer-1+80) error stop 'Uniform restart SLF size mismatch'
+      if(bytes/=trailer-1+physics_bytes) error stop 'Uniform restart SLF size mismatch'
       call uniform_header(path,shp,meta,time,bounds,physics,viscous,p)
+      p%transport_model=transport_model;p%transport=transport
       return
     end if
     read(u,iostat=ios) mark,p%h,p%r
@@ -110,7 +127,7 @@ contains
     case(1);if(viscous/='fv2') error stop 'SLF viscosity mismatch'
     case(2);if(viscous/='central6') error stop 'SLF viscosity mismatch'
     end select
-    expected=trailer-1+80+196
+    expected=trailer-1+physics_bytes+196
     inquire(unit=u,size=bytes)
     if(bytes/=expected) error stop 'Checkpoint size mismatch or truncated field'
     read(u,pos=expected-7,iostat=ios) mark
@@ -223,6 +240,8 @@ contains
       call read_header(paths(i),headers(i))
       if(headers(i)%nparts/=n.or.headers(i)%rank/=i-1) error stop 'SLF rank metadata mismatch'
       if(i>1) then
+        if(headers(i)%transport_model/=headers(1)%transport_model.or. &
+           any(headers(i)%transport/=headers(1)%transport)) error stop 'Checkpoint transport mismatch'
         if(any(headers(i)%h([1,2,3,4,5,10,11,12,13,14,15])/= &
                headers(1)%h([1,2,3,4,5,10,11,12,13,14,15])).or. &
            any(headers(i)%r/=headers(1)%r)) error stop 'Checkpoint pieces belong to different snapshots'
@@ -253,6 +272,9 @@ contains
     call read_index(sim%restart_file,paths,p)
     if(nse%nv/=5) error stop 'SLF restart requires single-component NSE'
     if((sim%grid_mapping=='uniform').neqv.(p(1)%h(12)==0)) error stop 'Restart grid mapping mismatch'
+    if(p(1)%transport_model/=nse%viscosity_model.or. &
+       any(p(1)%transport/=[nse%viscosity_temperature_ref,nse%sutherland_ratio])) &
+      error stop 'Restart transport configuration mismatch'
     if(any(p(1)%h(3:5)/=[sim%nx,sim%ny,sim%nz])) error stop 'Restart grid size mismatch'
     if(p(1)%h(12)/=0) then
       if(p(1)%h(10)/=merge(1,0,sim%mapped_keep6)) error stop 'Restart integration norm mismatch'

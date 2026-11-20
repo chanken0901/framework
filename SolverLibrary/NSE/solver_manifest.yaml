@@ -178,6 +178,7 @@ components:
       - docs/parallel/NSE_CUDA.md
       - docs/parallel/NSE_CUFFTMP.md
       - docs/physics/NSE_FORCING.md
+      - docs/physics/NSE_TRANSPORT.md
       - docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md
       - docs/physics/NSE_HIT_DISTRIBUTED_FFT.md
       - docs/overview/NSE_MODULE_DESIGN.md
@@ -196,6 +197,7 @@ components:
       - src/gpu/nse_cuda_fluctuating.cuh
       - src/gpu/nse_cuda_weno5z_roe.cuh
       - src/gpu/nse_cuda_fv2.cuh
+      - src/gpu/nse_cuda_variable_viscosity.cuh
       - src/gpu/nse_cuda_hybrid.cuh
 
   cuda_mpi_halo:
@@ -287,6 +289,7 @@ components:
       - tests/input_tgv_hybrid_small.dat
       - tests/input_tgv_weno5z_roe_small.dat
       - tests/test_viscous_central6.f90
+      - tests/test_sutherland.f90
       - tests/test_mapped_viscous.f90
       - tests/check_nonuniform_restart.py
       - tests/test_mapped_slf_postprocess.py

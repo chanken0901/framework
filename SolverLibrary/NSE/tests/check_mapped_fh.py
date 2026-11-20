@@ -33,7 +33,7 @@ def main():
     text = text.replace("output_format='vtr'", "output_format='slf'")
     text = text.replace('nsteps=20', 'nsteps=4').replace('output_frequency=20', 'output_frequency=2')
     text = text.replace("viscous_scheme='fv2'", "viscous_scheme='central6'")
-    text = text.replace('&nse', '&nse\n fh_enabled=.true.,fh_boltzmann_number=1.e-8,fh_seed=13579')
+    text = text.replace('&nse', "&nse\n viscosity_model='constant', fh_enabled=.true.,fh_boltzmann_number=1.e-8,fh_seed=13579")
     if args.uniform:
         text = text.replace("grid_mapping='sinh', grid_stretch=0.4,1.0,1.5", "grid_mapping='uniform'")
     if args.boundary_case != 'periodic':

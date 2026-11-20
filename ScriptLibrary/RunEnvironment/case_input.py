@@ -42,10 +42,10 @@ def _source_nse_parameters(case, case_dir):
     if not path.is_absolute():
         path = Path(case_dir) / path
     raw = _slf_parameter_trailer(path)
-    if len(raw) != 80 or raw[:8] != b"NSEPAR1\0":
+    if (len(raw), raw[:8]) not in {(80, b"NSEPAR1\0"), (128, b"NSEPAR2\0")}:
         raise CaseInputError(f"{path}: source NSE parameters missing/invalid; reconvert with "
                              "nse_prepare_imported_turbulence.py --source-input ORIGINAL/input.dat")
-    _, gamma, reynolds, prandtl, rho0, mach, viscous = struct.unpack("<8s5d32s", raw)
+    _, gamma, reynolds, prandtl, rho0, mach, viscous = struct.unpack("<8s5d32s", raw[:80])
     if (not all(map(math.isfinite, (gamma,reynolds,prandtl,rho0,mach))) or
             gamma <= 1 or min(prandtl,rho0) <= 0 or reynolds < 0 or mach < 0):
         raise CaseInputError("invalid source NSE physical parameters")
@@ -57,8 +57,18 @@ def _source_nse_parameters(case, case_dir):
         raise CaseInputError("unsupported source viscosity model")
     if viscous != "none" and reynolds <= 0:
         raise CaseInputError("source viscosity requires positive Reynolds number")
+    model, tref, ratio = "constant", 1.0, 110.4 / 273.15
+    if raw[:8] == b"NSEPAR2\0":
+        raw_model, tref, ratio = struct.unpack("<32s2d", raw[80:])
+        try:
+            model = raw_model.decode("ascii").strip()
+        except UnicodeDecodeError as exc:
+            raise CaseInputError("invalid source transport model") from exc
+    if model not in {"constant", "sutherland"} or not all(map(math.isfinite, (tref, ratio))) or tref <= 0 or ratio < 0:
+        raise CaseInputError("invalid source transport parameters")
     return dict(gamma=gamma, reynolds=reynolds, prandtl=prandtl, rho0=rho0, mach=mach,
-                viscous_scheme=viscous)
+                viscous_scheme=viscous, viscosity_model=model,
+                viscosity_temperature_ref=tref, sutherland_ratio=ratio)
 
 
 def _slf_parameter_trailer(path):
@@ -74,6 +84,8 @@ def _slf_parameter_trailer(path):
                 raise CaseInputError("invalid source SLF dimensions")
             stream.seek(128 + 32*shape[3] + 8*math.prod(shape))
             raw = stream.read(80)
+            if raw[:8] == b"NSEPAR2\0":
+                raw += stream.read(48)
     except OSError as exc:
         raise CaseInputError(f"cannot read source parameters: {path}: {exc}") from exc
     return raw
@@ -128,6 +140,9 @@ NSE_KEYS = (
     "mach",
     "reynolds",
     "prandtl",
+    "viscosity_model",
+    "viscosity_temperature_ref",
+    "sutherland_ratio",
     "convective_scheme",
     "hybrid_smooth_scheme",
     "hybrid_shock_scheme",
@@ -1883,6 +1898,8 @@ def _resolve_nse_fh(case, nse, backend):
         raise CaseInputError(f"{label}.model must be landau_lifshitz")
     if not enabled:
         return {"fh_enabled": False}
+    if nse.get("viscosity_model", "sutherland") != "constant":
+        raise CaseInputError("Landau-Lifshitz requires explicit viscosity_model: constant")
     if nested(case, "time.use_fixed_dt", True):
         _positive_float(nested(case, "time.dt"), "time.dt")
     if nse.get("viscous_scheme") != "central6":
@@ -2022,6 +2039,17 @@ def render_nse(
                     break
     if "cfl" not in nse:
         nse["cfl"] = nested(case, "time.cfl")
+    nse.setdefault("viscosity_model", "sutherland")
+    nse["viscosity_model"] = _canonical_selector(str(nse["viscosity_model"]))
+    if nse["viscosity_model"] not in {"constant", "sutherland"}:
+        raise CaseInputError("viscosity_model must be constant or sutherland")
+    nse["viscosity_temperature_ref"] = _positive_float(
+        nse.get("viscosity_temperature_ref", 1.0), "viscosity_temperature_ref")
+    ratio = _positive_float(nse.get("sutherland_ratio", 110.4 / 273.15),
+                            "sutherland_ratio", allow_zero=True)
+    nse["sutherland_ratio"] = ratio
+    if nse.get("fh_enabled", False) and nse["viscosity_model"] != "constant":
+        raise CaseInputError("fluctuating hydrodynamics requires viscosity_model: constant")
     hit_values = _resolve_nse_hit(case)
     nse.update(hit_values)
     if source_parameters is not None:
@@ -2192,7 +2220,7 @@ def render_nse(
         "&simulation",
     ]
     if source_parameters is not None:
-        lines.insert(2, "! gamma, reynolds, prandtl, rho0, mach inherited from source SLF (NSEPAR1).")
+        lines.insert(2, "! gamma, reynolds, prandtl, rho0, mach and transport inherited from source SLF (NSEPAR1/NSEPAR2).")
     common = _common_values(case, "NSE", use_mpi, use_openmp, backend)
     uniform_state = None
     if dict(common)["initial_condition"] == "uniform_flow":
@@ -3770,6 +3798,13 @@ def render_case_input(
 ) -> tuple[str, str]:
     configuration = resolve_case_configuration(case_path)
     case = configuration.document
+    from case_placeholders import required_paths
+    pending = required_paths(case)
+    if pending:
+        raise CaseInputError(
+            "case.yaml has unset required parameters: " + ", ".join(pending)
+            + ". Replace __REQUIRED__ values; see docs/README.md."
+        )
     manifest = _mapping(load_yaml(manifest_path), "solver manifest")
     actual_model = str(nested(case, "physics.model", model)).strip().lower()
     allowed_models = {model.lower()}

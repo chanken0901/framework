@@ -38,8 +38,12 @@ program test_cuda_viscous_compare
   mode=''
   if(command_argument_count()>0) then
     call get_command_argument(1,mode)
+    if(trim(mode)=='constant') nse%viscosity_model='constant'
+    if(trim(mode)=='custom_transport') then
+      nse%viscosity_temperature_ref=.7_dp;nse%sutherland_ratio=.5_dp
+    end if
     if(trim(mode)=='fluctuating' .or. index(mode,'fh_')==1) then
-      nse%fh_enabled=.true.; nse%fh_boltzmann_number=1.e-4_dp
+      nse%viscosity_model='constant'; nse%fh_enabled=.true.; nse%fh_boltzmann_number=1.e-4_dp
       if(trim(mode)=='fh_zero') nse%fh_boltzmann_number=0
       iterations=4
       if(trim(mode)=='fh_keep2') nse%convective_scheme='keep2'

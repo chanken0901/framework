@@ -3,7 +3,7 @@ module mod_init_imported_turbulence
   use, intrinsic :: iso_fortran_env, only : int32, int64
   use mod_precision, only : dp
   use mod_common_config, only : simulation_config
-  use mod_model_config, only : nse_config
+  use mod_model_config, only : nse_config, validate_nse_transport
   use mod_nse_checkpoint, only: load_checkpoint
   implicit none
   private
@@ -57,8 +57,15 @@ contains
     offset=header%data_position+8_int64*header%nx*header%ny*header%nz*header%nvar
     read(unit,pos=offset,iostat=ios) magic
     if(ios/=0) error stop 'Source SLF lacks NSE parameters; reconvert with --source-input ORIGINAL/input.dat'
-    if(magic/='NSEPAR1'//achar(0)) error stop 'Invalid NSE parameter trailer'
+    if(magic/='NSEPAR1'//achar(0).and.magic/='NSEPAR2'//achar(0)) error stop 'Invalid NSE parameter trailer'
     read(unit,iostat=ios) values,viscous
+    if(ios/=0) error stop 'Truncated NSE parameter trailer'
+    nse%viscosity_model='constant'
+    nse%viscosity_temperature_ref=1
+    nse%sutherland_ratio=110.4_dp/273.15_dp
+    if(magic=='NSEPAR2'//achar(0)) then
+      read(unit,iostat=ios) nse%viscosity_model,nse%viscosity_temperature_ref,nse%sutherland_ratio
+    end if
     close(unit)
     if(ios/=0) error stop 'Truncated NSE parameter trailer'
     if(.not.all(ieee_is_finite(values))) error stop 'Nonfinite source NSE parameters'
@@ -71,6 +78,7 @@ contains
       error stop 'Source/destination disagree on viscous versus inviscid physics'
     nse%gamma=values(1);nse%reynolds=values(2);nse%prandtl=values(3)
     nse%rho0=values(4);nse%mach=values(5)
+    call validate_nse_transport(nse)
     if(sim%rank==0) write(*,'(A,5ES23.15)') '# inherited gamma,Re,Pr,rho0,mach: ',values
   end subroutine inherit_nse_parameters
 

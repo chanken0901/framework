@@ -113,6 +113,37 @@ class ShockTests(unittest.TestCase):
             _,_,profile,_,pressure=plane_statistics(paths,meta,1.4,include_pressure=True)
             found=shock_surface(pressure,profile['x'],1,[10,30],[2,8],[2,8])
             np.testing.assert_array_equal(found['shock_x'],np.full((4,4),20.))
+            np.testing.assert_allclose(found['pressure_jump'],3.)
+
+    def test_pressure_jump_statistics_and_invalid_lines(self):
+        x=np.arange(40)+.5
+        front=np.array([[17.,20.],[21.,23.]])
+        upstream=np.array([[1.,2.],[3.,4.]])
+        jump=np.array([[2.,3.],[5.,8.]])
+        for direction in (1,-1):
+            pressure=np.where(direction*(x[:,None,None]-front)<0,upstream+jump,upstream)
+            found=shock_surface(pressure,x,direction,[10,30],[2,8],[2,8])
+            np.testing.assert_allclose(found['upstream_p'],upstream)
+            np.testing.assert_allclose(found['downstream_p'],upstream+jump)
+            np.testing.assert_allclose(found['pressure_jump'],jump)
+            stats=surface_summary(found)
+            for name,func in [('mean',np.mean),('std',np.std),('min',np.min),('max',np.max)]:
+                self.assertAlmostEqual(stats['surface_pressure_jump_'+name],func(jump))
+            # A weak front still has a position candidate but fails the ratio threshold.
+            pressure[:,0,0]=np.where(direction*(x-front[0,0])<0,1.01,1.)
+            missing=shock_surface(pressure,x,direction,[10,30],[2,8],[2,8])
+            for key in ('upstream_p','downstream_p','pressure_jump'):
+                self.assertTrue(np.isnan(missing[key][0,0]))
+            self.assertAlmostEqual(surface_summary(missing)['surface_pressure_jump_mean'],jump.ravel()[1:].mean())
+            # Truncated sampling windows and absent fronts must not contribute either.
+            truncated=shock_surface(pressure,x,direction,[10,30],[2,80],[2,8])
+            absent=shock_surface(np.ones_like(pressure),x,direction,[10,30],[2,8],[2,8])
+            for invalid in (truncated,absent):
+                self.assertFalse(invalid['valid'].any())
+                self.assertTrue(np.isnan(invalid['pressure_jump']).all())
+                stats=surface_summary(invalid)
+                for name in ('mean','std','min','max'):
+                    self.assertTrue(np.isnan(stats['surface_pressure_jump_'+name]))
     def test_plane_statistics_and_amplification(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'field_000010.slf';write_slf(p,state())
@@ -167,8 +198,15 @@ class ShockTests(unittest.TestCase):
                 np.testing.assert_array_equal(saved['shock_x'],np.full((4,4),18.))
                 self.assertEqual(float(saved['time']),1.5)
                 self.assertTrue(saved['valid'].all())
+                np.testing.assert_allclose(saved['pressure_jump'],3.)
+                np.testing.assert_allclose(saved['upstream_p'],1.)
+                np.testing.assert_allclose(saved['downstream_p'],4.)
                 np.testing.assert_array_equal(saved['y'],np.arange(4)+.5)
             self.assertEqual(float(rows[1]['surface_x_std']),0)
+            self.assertAlmostEqual(float(rows[1]['surface_pressure_jump_mean']),3.)
+            self.assertAlmostEqual(float(rows[1]['surface_pressure_jump_std']),0.)
+            self.assertAlmostEqual(float(rows[1]['surface_pressure_jump_min']),3.)
+            self.assertAlmostEqual(float(rows[1]['surface_pressure_jump_max']),3.)
             self.assertEqual(main(args),1)
 
     def test_tracking_zero_turbulence_and_invalid_data(self):

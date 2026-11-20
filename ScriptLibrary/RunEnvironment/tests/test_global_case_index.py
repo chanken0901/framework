@@ -13,6 +13,7 @@ SCRIPT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from global_case_index import (  # noqa: E402
+    BASE_COLUMNS,
     GlobalCaseIndexError,
     _write_index,
     rebuild_case_index,
@@ -83,8 +84,8 @@ class GlobalCaseIndexTests(unittest.TestCase):
             with index.open("r", newline="", encoding="utf-8") as handle:
                 rows = list(csv.DictReader(handle))
             self.assertEqual([row["case_id"] for row in rows], ["case0001", "case0002"])
-            self.assertEqual(rows[1]["grid.nx"], "256")
-            self.assertIn("physics.gpe.alpha", rows[1])
+            self.assertEqual(tuple(rows[1]), BASE_COLUMNS)
+            self.assertEqual(rows[1]["processes"], "8")
 
             registered = rows[1]["registered_at_utc"]
             sync_case_document(
@@ -99,7 +100,7 @@ class GlobalCaseIndexTests(unittest.TestCase):
             with index.open("r", newline="", encoding="utf-8") as handle:
                 updated = list(csv.DictReader(handle))
             self.assertEqual(len(updated), 2)
-            self.assertEqual(updated[1]["grid.nx"], "512")
+            self.assertEqual(tuple(updated[1]), BASE_COLUMNS)
             self.assertEqual(updated[1]["registered_at_utc"], registered)
 
     def test_rebuild_scans_generated_environments(self) -> None:
@@ -135,6 +136,36 @@ class GlobalCaseIndexTests(unittest.TestCase):
                 row = next(csv.DictReader(handle))
             self.assertEqual(row["case_key"], "gpe:case0001")
             self.assertEqual(row["environment"], "gpe_case0001")
+
+            full = root / "full.csv"
+            rebuild_case_index(root, full, format="full")
+            with full.open(encoding="utf-8", newline="") as handle:
+                full_row = next(csv.DictReader(handle))
+            self.assertEqual(full_row["grid.nx"], "64")
+            self.assertIn("physics.gpe.alpha", full_row)
+            sync_case_document(_case("case0001", "gpe", "cuda_single", 128),
+                index_path=full, model="gpe", profile="cuda_single", processes=2,
+                environment=environment.name, case_path=case_path)
+            with full.open(encoding="utf-8", newline="") as handle:
+                self.assertEqual(next(csv.DictReader(handle))["grid.nx"], "128")
+            before = full.read_bytes()
+            rebuild_case_index(root, full, dry_run=True)
+            self.assertEqual(full.read_bytes(), before)
+            rebuild_case_index(root, full)
+            self.assertEqual(next(root.glob("full.before-rebuild-*.csv")).read_bytes(), before)
+            with full.open(encoding="utf-8", newline="") as handle:
+                self.assertEqual(tuple(next(csv.DictReader(handle))), BASE_COLUMNS)
+
+            comparison = root / "compare.csv"
+            rebuild_case_index(root, comparison, columns=["grid.nx"], case_keys=["gpe:case0001"])
+            with comparison.open(encoding="utf-8", newline="") as handle:
+                row = next(csv.DictReader(handle))
+            self.assertEqual(row["grid.nx"], "64")
+            self.assertNotIn("physics.gpe.alpha", row)
+            with self.assertRaisesRegex(GlobalCaseIndexError, "columns not found"):
+                rebuild_case_index(root, comparison, columns=["grid.typo"])
+            with self.assertRaisesRegex(GlobalCaseIndexError, "case keys not found"):
+                rebuild_case_index(root, comparison, case_keys=["gpe:missing"])
 
 
 if __name__ == "__main__":

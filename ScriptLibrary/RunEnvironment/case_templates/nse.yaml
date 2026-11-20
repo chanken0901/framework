@@ -21,7 +21,14 @@ physics:
     # from flow.hit turbulent targets and the selected spectrum length.
     mach_number: 0.5
     reynolds_number: 100.0
-    # Thermal diffusion is coupled through 1 / (Re * Pr).
+    # Omitted model also defaults to sutherland. Set constant for older runs.
+    viscosity_model: sutherland
+    # Reference value of solver temperature theta=p/rho (NOT kelvin).
+    # At theta=viscosity_temperature_ref the dynamic viscosity is 1/Re.
+    viscosity_temperature_ref: 1.0
+    # Air example: S/T_ref = 110.4 K / 273.15 K. Adjust for other gases.
+    sutherland_ratio: 0.4041735310269083
+    # Thermal conductivity follows mu(theta)*gamma/((gamma-1)*Pr).
     prandtl_number: 0.72
 
 # Optional restart directly from saved rank SLF (uniform or mapped), or a legacy

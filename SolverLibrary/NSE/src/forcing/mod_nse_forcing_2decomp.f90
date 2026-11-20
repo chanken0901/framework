@@ -2,7 +2,7 @@ module mod_nse_forcing
   use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
   use mod_precision, only : dp
   use mod_common_config, only : simulation_config
-  use mod_model_config, only : nse_config
+  use mod_model_config, only : nse_config, nse_dynamic_viscosity
   use mod_nse_forcing_common, only : forcing_is_enabled, &
     validate_forcing_parameters, compute_forcing_coefficients, compute_watanabe_coefficient
   use module_mpi, only : my_rank, root, nprocs, ndiv_ny, ndiv_nz, &
@@ -181,6 +181,7 @@ contains
     real(dp), intent(in) :: q(1-sim%nghost:, js-sim%nghost:, ks-sim%nghost:, :)
     real(dp), intent(out) :: variance, dissipation
     real(dp) :: mean_u(3), u(3), grad(3,3), spacing(3), count, divergence, strain(3,3)
+    real(dp) :: temperature, rho
     integer :: i, j, k, a, b
 
     count = real(sim%nx,dp)*real(sim%ny,dp)*real(sim%nz,dp)
@@ -216,7 +217,10 @@ contains
           do a = 1, 3
             strain(a,a) = strain(a,a)-divergence/3.0_dp
           end do
-          dissipation = dissipation + 2.0_dp*sum(strain*strain)/nse%reynolds
+          rho=max(q(i,j,k,1),nse%small_rho)
+          temperature=max((nse%gamma-1)*(q(i,j,k,5)- &
+            .5_dp*sum(q(i,j,k,2:4)**2)/rho),nse%small_p)/rho
+          dissipation = dissipation + 2.0_dp*sum(strain*strain)*nse_dynamic_viscosity(nse,temperature)
         end do
       end do
     end do

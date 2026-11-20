@@ -23,6 +23,8 @@ program test_imported_turbulence
   call write_source_slf(source_file)
   call init_simulation_config(sim)
   call init_nse_config(nse)
+  ! The embedded fixture below is the legacy constant-viscosity NSEPAR1 format.
+  nse%viscosity_model='constant'
   sim%nx = 8
   sim%ny = 2
   sim%nz = 2

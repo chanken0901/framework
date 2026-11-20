@@ -16,7 +16,7 @@ program test_mapped_fluctuating
   sim%grid_stretch=[.4_dp,1._dp,1.5_dp];sim%mapped_keep6=.true.
   call update_derived_config(sim)
   call build_stretched_grid(sim,1,n,1,n,[.false.,.false.,.false.])
-  nse%fh_enabled=.true.;nse%fh_boltzmann_number=1.e-5_dp;nse%reynolds=100
+  nse%viscosity_model='constant'; nse%fh_enabled=.true.;nse%fh_boltzmann_number=1.e-5_dp;nse%reynolds=100
   nse%viscous_scheme='central6';dt=.001_dp;beta=nse%fh_boltzmann_number;pi=acos(-1._dp)
   do mode=0,1
     sim%mapped_keep6=mode==1

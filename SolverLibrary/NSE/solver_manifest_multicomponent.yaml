@@ -233,6 +233,7 @@ components:
       - docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md
       - docs/physics/NSE_FORCING_TARGET.md
       - docs/physics/NSE_FORCING.md
+      - docs/physics/NSE_TRANSPORT.md
       - docs/physics/NSE_HIT_DISTRIBUTED_FFT.md
       - docs/physics/NSE_IMPORTED_TURBULENCE.md
       - docs/physics/NSE_SHOCK_TUBE_TURBULENCE_INTERACTION.md

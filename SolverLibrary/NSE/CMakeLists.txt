@@ -1415,6 +1415,17 @@ endif()
 if(BUILD_TESTING AND NSE_GPU_BACKEND STREQUAL "none" AND
    NSE_VISCOUS_SCHEME STREQUAL "central6")
   add_executable(nse_test_viscous_central6 tests/test_viscous_central6.f90)
+  add_executable(nse_test_sutherland tests/test_sutherland.f90)
+  target_link_libraries(nse_test_sutherland PRIVATE NSE::core)
+  set_target_properties(nse_test_sutherland PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+  nse_apply_fortran_options(nse_test_sutherland)
+  add_test(NAME nse_sutherland COMMAND $<TARGET_FILE:nse_test_sutherland>)
+  set_tests_properties(nse_sutherland PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2")
+  foreach(invalid_transport invalid_model invalid_ref invalid_s nan_s fh)
+    add_test(NAME nse_sutherland_reject_${invalid_transport}
+      COMMAND $<TARGET_FILE:nse_test_sutherland> ${invalid_transport})
+    set_tests_properties(nse_sutherland_reject_${invalid_transport} PROPERTIES WILL_FAIL TRUE)
+  endforeach()
   add_executable(nse_test_mapped_viscous tests/test_mapped_viscous.f90)
   target_link_libraries(nse_test_mapped_viscous PRIVATE NSE::core)
   set_target_properties(nse_test_mapped_viscous PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
@@ -1786,6 +1797,10 @@ if(BUILD_TESTING AND NSE_GPU_BACKEND STREQUAL "cuda" AND NOT NSE_USE_MPI)
   nse_apply_fortran_options(nse_test_cuda_viscous_compare)
   add_test(NAME nse_cuda_viscous_compare
     COMMAND $<TARGET_FILE:nse_test_cuda_viscous_compare>)
+  add_test(NAME nse_cuda_constant_viscous_compare
+    COMMAND $<TARGET_FILE:nse_test_cuda_viscous_compare> constant)
+  add_test(NAME nse_cuda_custom_transport_compare
+    COMMAND $<TARGET_FILE:nse_test_cuda_viscous_compare> custom_transport)
   foreach(mode IN ITEMS fluctuating fh_zero fh_keep2 fh_weno fh_hybrid)
     add_test(NAME nse_cuda_${mode}_compare
       COMMAND $<TARGET_FILE:nse_test_cuda_viscous_compare> ${mode})

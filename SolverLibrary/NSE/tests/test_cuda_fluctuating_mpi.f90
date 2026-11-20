@@ -23,7 +23,7 @@ program test_cuda_fluctuating_mpi
   pi=acos(-1.0_dp); sim%x_max=2*pi; sim%y_max=2*pi; sim%z_max=2*pi
   call update_derived_config(sim)
   nse%viscous_scheme='central6'; nse%reynolds=25
-  nse%fh_enabled=.true.; nse%fh_boltzmann_number=1.e-4_dp; nse%fh_seed=987
+  nse%viscosity_model='constant'; nse%fh_enabled=.true.; nse%fh_boltzmann_number=1.e-4_dp; nse%fh_seed=987
   call mp_setup_division(sim%nx,sim%ny,sim%nz)
   js=j_sta; je=j_end; ks=k_sta; ke=k_end; g=sim%nghost
   allocate(q(1-g:sim%nx+g,1-g:sim%ny+g,1-g:sim%nz+g,5))

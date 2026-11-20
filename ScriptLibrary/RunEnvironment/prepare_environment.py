@@ -35,6 +35,11 @@ from global_case_index import GlobalCaseIndexError, sync_environment_case
 from profile_selection import ProfileSelectionError, select_case_profile
 from yaml_support import YamlFormatError, load_yaml
 from case_template_overlay import apply_template_overrides
+from compact_case import compact_case_text
+from case_documentation import write_case_documentation
+from case_placeholders import REQUIRED, required_paths
+from simulation_design import validate_simulation, configure_case_source, scenario_case, dump_case_yaml
+from environment_replacement import existing_case, preserve_case_data, install_environment
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -797,6 +802,11 @@ the framework NAS.
 - Parallel features: `{enabled_features}`
 - Shared case index: `../case_index.csv`
 
+Edit `cases/{case_id}/case.yaml` with the
+[case editing guide](cases/{case_id}/docs/README.md) beside it.
+The guide includes flow-specific examples and a full reference template.
+Run the commands below from this environment root, not from the case/docs folder.
+
 For models whose manifest enables runtime profile selection, compatible
 profiles are staged together when the source design does not fix one.
 `run_case.py` selects the smallest staged profile satisfying the current
@@ -927,12 +937,16 @@ def _create_case(
     use_cuda: bool,
     available_profiles: list[str],
     profile_explicit: bool,
+    simulation: dict[str, Any] | None = None,
+    preserved_case_id: str | None = None,
 ) -> tuple[str, str]:
     cases_root = temporary / "cases"
     cases_root.mkdir(parents=True, exist_ok=True)
     create = bool(case_cfg.get("create", True))
     extension_templates = _extension_templates(case_cfg)
-    if create:
+    if preserved_case_id is not None:
+        case_id = preserved_case_id
+    elif create:
         generator = (
             temporary
             / "ScriptLibrary"
@@ -1014,6 +1028,20 @@ def _create_case(
         (case_dir / "notes.md").write_text(f"# Notes for {case_id}\n", encoding="utf-8")
 
     case_path = cases_root / case_id / "case.yaml"
+    if simulation is not None and preserved_case_id is None:
+        case_path.write_text(dump_case_yaml(scenario_case(load_yaml(case_path), simulation)), encoding="utf-8")
+        if simulation["fluctuating_hydrodynamics"]:
+            extension_path = case_path.parent / "config/fluctuating_hydrodynamics.yaml"
+            extension = load_yaml(extension_path)
+            extension["config"]["boltzmann_number"] = REQUIRED
+            extension_path.write_text(dump_case_yaml(extension), encoding="utf-8")
+    elif create and model == "nse" and preserved_case_id is None:
+        # Keep the staged, fully documented template for switching features.
+        # Imported cases are deliberately left untouched.
+        case_path.write_text(
+            compact_case_text(case_path.read_text(encoding="utf-8"), load_yaml(case_path)),
+            encoding="utf-8",
+        )
     try:
         case_document = resolve_case_configuration(case_path).document
     except CaseConfigurationError as exc:
@@ -1032,6 +1060,10 @@ def _create_case(
         )
     except ProfileSelectionError as exc:
         raise EnvironmentError(str(exc)) from exc
+    pending = required_paths(case_document)
+    if pending:
+        print("[DRAFT] Edit case.yaml before --prepare: " + ", ".join(pending))
+        return case_id, str(local_manifest.get("input", {}).get("default_name", "input.dat"))
     input_name, input_text = render_case_input(
         case_path,
         manifest_path,
@@ -1075,8 +1107,16 @@ def prepare(args: argparse.Namespace) -> Path:
         Path(args.design).resolve() if args.design else DEFAULT_DESIGN.resolve()
     )
     source_design = _mapping(load_yaml(design_path), "environment design")
-    if source_design.get("schema_version") != 1:
-        raise EnvironmentError("environment design.schema_version must be 1")
+    if source_design.get("schema_version") not in (1, 2):
+        raise EnvironmentError("environment design.schema_version must be 1 or 2")
+    if source_design.get("schema_version") == 2:
+        if "case" in source_design.get("select", {}):
+            raise EnvironmentError("version 2 selects simulation.scenario, not select.case")
+        allowed_case = {"id", "label", "description", "project_name", "data_root"}
+        if set(source_design.get("case", {})) - allowed_case:
+            raise EnvironmentError("version 2 case accepts metadata only; numerical conditions belong in case.yaml")
+        if set(source_design) & {"flow", "grid", "time", "physics", "numerics"}:
+            raise EnvironmentError("numerical conditions belong in case.yaml, not the environment design")
     design, option_state = resolve_design_options(
         source_design, design_path, DEFAULT_OPTION_CATALOG
     )
@@ -1098,6 +1138,13 @@ def prepare(args: argparse.Namespace) -> Path:
             "profile"
         ] = args.profile
     validate_design_selections(design, option_state)
+    simulation = validate_simulation(design)
+    configure_case_source(design, simulation)
+    requested_modes = [name for name in ("update", "replace", "overwrite") if getattr(args, name, False)]
+    if len(requested_modes) > 1:
+        raise EnvironmentError("use only one of --update, --replace, --overwrite")
+    mode = "update" if getattr(args, "update", False) else "replace" if requested_modes else "create"
+    replacing = mode != "create"
 
     source_cfg = _mapping(design.get("source"), "source")
     source_text = source_cfg.get("framework_root")
@@ -1206,10 +1253,10 @@ def prepare(args: argparse.Namespace) -> Path:
     if auto_case_number:
         width = int(destination_cfg.get("case_number_width", 4))
         start = int(destination_cfg.get("case_number_start", 1))
-        if args.overwrite:
+        if replacing:
             if not args.case_id:
                 raise EnvironmentError(
-                    "--overwrite with automatic case numbering requires "
+                    "--update/--replace/--overwrite with automatic case numbering requires "
                     "--case-id (for example --case-id case0015), or use "
                     "--output with the complete destination path"
                 )
@@ -1224,7 +1271,7 @@ def prepare(args: argparse.Namespace) -> Path:
             if args.case_id:
                 raise EnvironmentError(
                     "--case-id selects an existing automatically numbered "
-                    "environment and must be used with --overwrite"
+                    "environment and must be used with --update or --replace"
                 )
             output, allocated_case_id = _numbered_case_destination(
                 destination_root, model, width, start
@@ -1237,6 +1284,18 @@ def prepare(args: argparse.Namespace) -> Path:
                 "use --output to select an explicit destination path"
             )
         output = destination_root
+    if mode == "update" and not output.is_dir():
+        raise EnvironmentError(f"update target does not exist: {output}")
+    if output.exists():
+        if not replacing:
+            raise EnvironmentError(f"destination already exists; use --update or --replace: {output}")
+        if not (output / GENERATED_MARKER).is_file():
+            raise EnvironmentError(f"refusing to replace directory without {GENERATED_MARKER}: {output}")
+    preserved_case_id = None
+    if mode == "update":
+        preserved_case_id, previous_lock = existing_case(output, model)
+        if auto_case_number and preserved_case_id != case_cfg["id"]:
+            raise EnvironmentError("existing case ID does not match the selected environment number")
     global_case_index = _global_case_index_path(
         destination_cfg, design_path, output
     )
@@ -1273,6 +1332,13 @@ def prepare(args: argparse.Namespace) -> Path:
         print(f"  source:      {framework_root}")
         print(f"  destination: {output}")
         print(f"  case index:  {global_case_index}")
+        print(f"  operation:   {mode}")
+        if replacing:
+            print(f"  backup:      {output.parent / '.environment-backups'}")
+        if simulation:
+            print(f"  simulation:  {simulation}")
+        if mode == "update":
+            print("  case:        preserve existing case.yaml/config/data; simulation is not reapplied")
         print(f"  model:       {model}")
         print(f"  profile:     {profile}")
         print(f"  staged:      {', '.join(staged_profiles)}")
@@ -1285,15 +1351,6 @@ def prepare(args: argparse.Namespace) -> Path:
         print(f"  components:  {', '.join(components)}")
         print(f"  solver files:{len(selected_files)}")
         return output
-
-    if output.exists():
-        if not args.overwrite:
-            raise EnvironmentError(f"destination already exists; use --overwrite: {output}")
-        if not (output / GENERATED_MARKER).is_file():
-            raise EnvironmentError(
-                f"refusing to replace directory without {GENERATED_MARKER}: {output}"
-            )
-        shutil.rmtree(output)
 
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.parent / f".{output.name}.tmp-{uuid.uuid4().hex}"
@@ -1348,6 +1405,7 @@ def prepare(args: argparse.Namespace) -> Path:
             "analyze_shock_turbulence.py",
             "case_input.py",
             "case_configuration.py",
+            "case_placeholders.py",
             "global_case_index.py",
             "profile_selection.py",
             "yaml_support.py",
@@ -1433,6 +1491,17 @@ def prepare(args: argparse.Namespace) -> Path:
         _write_json(temporary / "environment.resolved.yaml", design)
         local_manifest = solver_destination / manifest_name
         effective_case_cfg = dict(case_cfg)
+        if mode == "update":
+            print("[UPDATE] Preserving case.yaml/config/data; simulation selections are not reapplied.")
+            preserve_case_data(output, temporary)
+            preserved_dir = temporary / "cases" / preserved_case_id
+            # Old inputs cannot be reused against a freshly generated environment.
+            for filename in {str(previous_lock.get("input_name", "input.dat")), "resolved_case.yaml"}:
+                if Path(filename).name != filename:
+                    raise EnvironmentError("invalid existing input filename")
+                (preserved_dir / filename).unlink(missing_ok=True)
+            if (preserved_dir / "docs").exists():
+                (preserved_dir / "docs").rename(preserved_dir / f"docs.previous-{uuid.uuid4().hex[:8]}")
         case_id, input_name = _create_case(
             temporary,
             design_path,
@@ -1445,6 +1514,14 @@ def prepare(args: argparse.Namespace) -> Path:
             use_cuda,
             staged_profiles,
             profile_explicit,
+            simulation,
+            preserved_case_id,
+        )
+        write_case_documentation(
+            temporary / "cases" / case_id,
+            framework_root,
+            solver_root,
+            temporary / "templates" / "case_template.yaml",
         )
 
         scheduler = _mapping(design.get("scheduler", {}), "scheduler")
@@ -1476,6 +1553,8 @@ def prepare(args: argparse.Namespace) -> Path:
             "case_id": case_id,
             "case_directory": f"cases/{case_id}",
             "input_name": input_name,
+            "generation_mode": mode,
+            "simulation_at_generation": simulation,
             "case_index_path": _portable_path_reference(
                 global_case_index, output
             ),
@@ -1526,8 +1605,13 @@ def prepare(args: argparse.Namespace) -> Path:
             ),
             encoding="utf-8",
         )
-        temporary.replace(output)
-        sync_environment_case(output, lock, global_case_index)
+        backup = install_environment(temporary, output)
+        if backup is not None:
+            print(f"[OK] Previous environment retained: {backup}")
+        try:
+            sync_environment_case(output, lock, global_case_index)
+        except (GlobalCaseIndexError, OSError) as exc:
+            print(f"[WARNING] Environment installed; case index sync failed: {exc}")
     except Exception:
         if temporary.exists():
             shutil.rmtree(temporary)
@@ -1580,9 +1664,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--profile")
     parser.add_argument(
         "--case-id",
-        help="Existing automatic case number selected with --overwrite, for example case0015",
+        help="Existing automatic case number selected with --update/--replace, for example case0015",
     )
-    parser.add_argument("--overwrite", action="store_true")
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--update", action="store_true", help="Keep case settings/data and refresh the environment; retain a backup")
+    mode_group.add_argument("--replace", action="store_true", help="Create a fresh case at the same destination; retain a backup")
+    mode_group.add_argument("--overwrite", action="store_true", help="Compatibility alias for --replace (now retains a backup)")
     parser.add_argument("--archive", action="store_true")
     parser.add_argument("--archive-format", choices=["zip", "gztar"])
     parser.add_argument("--dry-run", action="store_true")

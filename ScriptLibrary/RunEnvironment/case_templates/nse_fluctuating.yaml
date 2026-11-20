@@ -7,6 +7,8 @@ overrides:
     fluctuating_hydrodynamics: config/fluctuating_hydrodynamics.yaml
   status: development
   physics.nse.mach_number: 0.1
+  # LLNS uses a matched constant-coefficient transport/noise pair.
+  physics.nse.viscosity_model: constant
   grid.nx: 16
   grid.ny: 16
   grid.nz: 16

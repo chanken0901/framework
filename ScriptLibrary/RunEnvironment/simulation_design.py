@@ -1,0 +1,179 @@
+"""Version-2 environment choices; numerical conditions belong to case.yaml."""
+
+import copy
+import json
+
+from case_placeholders import REQUIRED
+
+
+SCENARIOS = (
+    "taylor_green", "hit", "uniform_flow", "imported_turbulence",
+    "shock_turbulence_interaction", "shock_tube_turbulence_interaction",
+)
+CHOICES = {
+    "scenario": SCENARIOS,
+    "grid": ("uniform", "sinh"),
+    "viscosity": ("inviscid", "constant", "sutherland"),
+    "convection": ("keep2", "keep6", "weno5z_roe", "hybrid_keep6_weno5z"),
+    "forcing": ("none", "petersen_livescu", "watanabe2021"),
+}
+
+
+def validate_simulation(design):
+    version = design.get("schema_version")
+    if version not in (1, 2):
+        raise ValueError("environment design.schema_version must be 1 or 2")
+    if version == 1:
+        if "simulation" in design:
+            raise ValueError("simulation requires schema_version: 2")
+        return None
+    if design.get("model", {}).get("name") != "nse":
+        raise ValueError("schema_version: 2 scenarios currently support model: nse; use version 1 for other models")
+    simulation = design.get("simulation")
+    if not isinstance(simulation, dict) or "scenario" not in simulation:
+        raise ValueError("schema_version: 2 requires simulation.scenario")
+    unknown = set(simulation) - set(CHOICES) - {"fluctuating_hydrodynamics"}
+    if unknown:
+        raise ValueError("unknown simulation choices: " + ", ".join(sorted(unknown)) + "; numerical parameters belong in case.yaml")
+    defaults = {"grid": "uniform", "viscosity": "sutherland", "forcing": "none",
+                "convection": "hybrid_keep6_weno5z" if "shock" in str(simulation["scenario"]) else "keep6",
+                "fluctuating_hydrodynamics": False}
+    result = {**defaults, **simulation}
+    for key, values in CHOICES.items():
+        if result[key] not in values:
+            raise ValueError(f"simulation.{key} must be one of {', '.join(values)}")
+    if not isinstance(result["fluctuating_hydrodynamics"], bool):
+        raise ValueError("simulation.fluctuating_hydrodynamics must be true or false")
+    scenario = result["scenario"]
+    if "shock" in scenario and result["convection"] not in {"weno5z_roe", "hybrid_keep6_weno5z"}:
+        raise ValueError("shock scenarios require weno5z_roe or hybrid_keep6_weno5z")
+    if result["grid"] != "uniform" and scenario not in {"taylor_green", "uniform_flow"}:
+        raise ValueError("sinh grids support taylor_green and uniform_flow scenarios")
+    if result["forcing"] != "none" and (result["grid"] != "uniform" or "shock" in scenario):
+        raise ValueError("spectral forcing requires a uniform periodic scenario")
+    if result["forcing"] == "watanabe2021" and result["viscosity"] == "inviscid":
+        raise ValueError("watanabe2021 forcing requires viscous transport")
+    if result["forcing"] == "watanabe2021" and (
+        result["convection"] not in {"keep6", "hybrid_keep6_weno5z"}
+        or result["fluctuating_hydrodynamics"]
+    ):
+        raise ValueError("watanabe2021 generation requires KEEP6/CENTRAL6 without fluctuating hydrodynamics")
+    if result["fluctuating_hydrodynamics"]:
+        if result["viscosity"] != "constant":
+            raise ValueError("fluctuating hydrodynamics requires constant viscosity")
+        if scenario not in {"taylor_green", "hit", "uniform_flow"}:
+            raise ValueError("this scenario is not supported by the fluctuating-hydrodynamics generator")
+    return result
+
+
+def configure_case_source(design, simulation):
+    """Select the base template; v2 does not accept competing template selections."""
+    if simulation is None:
+        return
+    case = design.setdefault("case", {})
+    case["create"] = True
+    prefix = "ScriptLibrary/RunEnvironment/case_templates/"
+    if simulation["fluctuating_hydrodynamics"]:
+        case["template"] = prefix + "nse_fluctuating.yaml"
+        case["extension_templates"] = {
+            "fluctuating_hydrodynamics": prefix + "extensions/fluctuating_hydrodynamics.yaml"}
+    else:
+        case["template"] = prefix + "nse.yaml"
+        case["extension_templates"] = {}
+
+
+def scenario_case(base, simulation):
+    """Materialize only the selected features, with conspicuous mandatory inputs."""
+    case = copy.deepcopy(base)
+    scenario = simulation["scenario"]
+    branches = {
+        "taylor_green": ("taylor_green",), "hit": ("hit",), "uniform_flow": (),
+        "imported_turbulence": ("imported_turbulence",),
+        "shock_turbulence_interaction": ("imported_turbulence", "planar_shock"),
+        "shock_tube_turbulence_interaction": ("imported_turbulence", "shock_tube"),
+    }
+    flow = {"type": scenario, **{key: case["flow"][key] for key in branches[scenario]}}
+    case["flow"] = flow
+    if scenario == "taylor_green":
+        flow["taylor_green"]["amplitude"] = REQUIRED
+    if scenario == "hit":
+        for key in ("turbulent_mach_number", "turbulent_reynolds_number"):
+            flow["hit"][key] = REQUIRED
+        flow["hit"]["spectrum"].pop("pope", None)
+    def state():
+        return {"density": REQUIRED, "velocity": [0.0, 0.0, 0.0], "pressure": REQUIRED}
+    if scenario == "uniform_flow":
+        flow["uniform_state"] = state()
+    if "imported_turbulence" in flow:
+        imported = flow["imported_turbulence"]
+        imported.update(file=REQUIRED, x_start=REQUIRED, blend_cells=0)
+        if "shock" in scenario:
+            imported.pop("background", None)
+            imported.pop("velocity_offset", None)
+    if "shock_tube" in flow:
+        flow["shock_tube"] = {"diaphragm_position": REQUIRED, "driver": state(), "driven": state()}
+    if "planar_shock" in flow:
+        flow["planar_shock"].update(position=REQUIRED, mach_number=REQUIRED, upstream=state())
+    boundary = case["boundary"]
+    if "shock" in scenario:
+        boundary["faces"]["x_min"] = {"type": "reflective"} if "shock_tube" in flow else {
+            "type": "dirichlet", "reference_state": "downstream"}
+        reference = "driven" if "shock_tube" in flow else "upstream"
+        boundary["faces"]["x_max"] = {"type": "non_reflecting", "reference_state": reference}
+        boundary["reference_states"] = {reference: {"source": f"shock_tube.{reference}" if "shock_tube" in flow else f"planar_shock.{reference}"}}
+        if "planar_shock" in flow:
+            boundary["reference_states"]["downstream"] = {"source": "planar_shock.downstream"}
+    for key in ("nx", "ny", "nz", "x_min", "x_max", "y_min", "y_max", "z_min", "z_max"):
+        case["grid"][key] = REQUIRED
+    if simulation["grid"] == "sinh":
+        case["grid"]["mapping"] = {"type": "sinh", "strength": [REQUIRED, REQUIRED, REQUIRED]}
+    for key in ("cfl", "t_max", "nsteps"):
+        case["time"][key] = REQUIRED
+    case["time"]["dt"] = 0.0
+    case["time"]["use_fixed_dt"] = False
+    physics = case["physics"]["nse"]
+    physics["viscosity_model"] = "constant" if simulation["viscosity"] == "inviscid" else simulation["viscosity"]
+    physics["reynolds_number"] = 0.0 if simulation["viscosity"] == "inviscid" else REQUIRED
+    physics["mach_number"] = REQUIRED
+    if scenario == "hit" or "imported_turbulence" in flow:
+        # These are derived from HIT targets or imported metadata instead.
+        physics.pop("mach_number", None)
+        physics.pop("reynolds_number", None)
+    numerics = case["numerics"]
+    convection = simulation["convection"]
+    numerics["convective_scheme"] = "hybrid" if convection.startswith("hybrid_") else convection
+    if numerics["convective_scheme"] != "hybrid":
+        numerics.pop("hybrid", None)
+    if simulation["viscosity"] == "inviscid":
+        numerics["viscous_scheme"] = "none"
+    elif convection in {"keep2", "weno5z_roe"}:
+        numerics["viscous_scheme"] = "fv2"
+    if simulation["fluctuating_hydrodynamics"]:
+        numerics["viscous_scheme"] = "central6"
+    forcing = simulation["forcing"]
+    case["forcing"] = {"type": forcing}
+    if forcing != "none":
+        case["forcing"][forcing] = copy.deepcopy(base["forcing"][forcing])
+        if forcing == "petersen_livescu":
+            case["forcing"][forcing]["target"] = {"type": "direct", "direct": {"dissipation": REQUIRED}}
+        else:
+            for key in ("turbulent_mach_number", "taylor_reynolds_number"):
+                case["forcing"][forcing][key] = REQUIRED
+    return case
+
+
+def dump_case_yaml(document):
+    """Small deterministic YAML writer; JSON scalars/flow arrays are valid YAML."""
+    lines = ["# Fill every __REQUIRED__ value before --prepare. See docs/README.md."]
+    def emit(value, indent):
+        for key, child in value.items():
+            prefix = " " * indent + str(key) + ":"
+            if isinstance(child, dict) and child:
+                lines.append(prefix)
+                emit(child, indent + 2)
+            else:
+                lines.append(prefix + " " + json.dumps(child, ensure_ascii=False, default=str, allow_nan=False))
+            if indent == 0:
+                lines.append("")
+    emit(document, 0)
+    return "\n".join(lines)

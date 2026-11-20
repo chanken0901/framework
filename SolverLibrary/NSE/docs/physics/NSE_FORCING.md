@@ -132,7 +132,10 @@ forcing:
 対応するmean_density/mean_pressureを明示する。計算中の温度から目標を再計算しない。
 feedback_exponentは論文のp、既定4。0なら分散フィードバックなし。負値は拒否する。
 
-既存の無次元化・一定粘性mu=1/Reinputを維持し、次を入力生成時に計算する。
+既存の無次元化・基準粘性mu=1/Reinputを用いて、次を入力生成時に計算する。
+Sutherlandでは基準温度以外の局所粘性は異なるため、この換算は基準尺度として扱う。
+一定粘性を前提とした目標を厳密に使う場合は`viscosity_model: constant`を指定する。
+計算中の散逸診断には、選択したモデルの局所muを使用する。[輸送係数の設定](NSE_TRANSPORT.md)
 
 ```text
 a0² = gamma*p0/rho0

@@ -24,6 +24,7 @@ program test_nonuniform_operators
   if(size(centers)/=9.or.size(coefficients)/=240) error stop 'Packed local geometry shape'
   if(maxval(abs(centers-axis_x%center(0:8)))>1.e-14_dp) error stop 'Packed global offset'
   nse%reynolds=100; nse%prandtl=.72_dp
+  nse%viscosity_model='constant'
   nse%hybrid_sensor='ducros_pressure'
   nse%hybrid_sensor_onset=0; nse%hybrid_sensor_full=.1_dp
   do mode=1,3

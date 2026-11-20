@@ -54,14 +54,23 @@ def read_parameters(path):
             raise ValueError("invalid source SLF dimensions")
         stream.seek(128 + 32*shape[3] + 8*math.prod(shape))
         raw = stream.read(PARAMETER_FORMAT.size)
+        transport = stream.read(48) if raw[:8] == b"NSEPAR2\0" else b""
     if not raw:
         return None
     if len(raw) != PARAMETER_FORMAT.size:
         raise ValueError("truncated NSE parameter trailer")
     magic, *fields = PARAMETER_FORMAT.unpack(raw)
-    if magic != b"NSEPAR1\0":
+    if magic not in {b"NSEPAR1\0", b"NSEPAR2\0"}:
         raise ValueError("unknown NSE parameter trailer")
-    return validate_parameters(fields[:5], fields[5].decode("ascii").strip())
+    validated = validate_parameters(fields[:5], fields[5].decode("ascii").strip())
+    if magic == b"NSEPAR2\0":
+        if len(transport) != 48:
+            raise ValueError("truncated transport metadata")
+        model, tref, ratio = struct.unpack("<32s2d", transport)
+        if model.strip() not in {b"constant", b"sutherland"} or not np.isfinite([tref,ratio]).all() or tref<=0 or ratio<0:
+            raise ValueError("invalid transport metadata")
+        return raw+transport
+    return validated
 
 
 def parameters_from_input(path):
@@ -79,7 +88,21 @@ def parameters_from_input(path):
     match = re.search(r"\bviscous_scheme\s*=\s*['\"]([^'\"]+)['\"]", block[1], re.I)
     if not match:
         raise ValueError("source input lacks viscous_scheme")
-    return validate_parameters(values, match[1].strip().lower())
+    record = validate_parameters(values, match[1].strip().lower())
+    model_match = re.search(r"\bviscosity_model\s*=\s*['\"]([^'\"]+)['\"]", block[1], re.I)
+    # --source-input is explicitly for pre-metadata legacy runs: missing selector means constant.
+    model = model_match[1].lower() if model_match else "constant"
+    if model not in {"constant", "sutherland"}:
+        raise ValueError("unknown source viscosity model")
+    if model_match:
+        coefficients=[]
+        for key, default in (("viscosity_temperature_ref",1.),("sutherland_ratio",110.4/273.15)):
+            m=re.search(r"\b"+key+r"\s*=\s*([-+0-9.eEdD]+)",block[1],re.I)
+            coefficients.append(float(m[1].lower().replace("d","e")) if m else default)
+        if not np.isfinite(coefficients).all() or coefficients[0]<=0 or coefficients[1]<0:
+            raise ValueError("invalid source transport parameters")
+        return b"NSEPAR2\0"+record[8:]+struct.pack("<32s2d",model.encode().ljust(32,b" "),*coefficients)
+    return record
 
 
 def _default_meta_path(input_path: Path) -> Path | None:
@@ -225,7 +248,7 @@ def prepare_imported_turbulence(
         if parameters is not None and record != parameters:
             raise ValueError("source rank files disagree on NSE parameters")
         parameters = record
-    source_gamma = PARAMETER_FORMAT.unpack(parameters)[1]
+    source_gamma = PARAMETER_FORMAT.unpack(parameters[:80])[1]
     if gamma is not None and gamma != source_gamma:
         raise ValueError("--gamma disagrees with source parameters")
     gamma = source_gamma

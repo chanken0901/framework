@@ -1,7 +1,7 @@
 module mod_viscous_fv2
   use mod_precision, only: dp
   use mod_common_config, only: simulation_config
-  use mod_model_config, only: nse_config
+  use mod_model_config, only: nse_config, nse_dynamic_viscosity
   use mod_grid_fvm, only: axis_x,axis_y,axis_z
   implicit none
   private
@@ -53,7 +53,7 @@ contains
     integer, intent(in) :: p(3),axis,js,ks
     real(dp), intent(in) :: q(1-sim%nghost:,js-sim%nghost:,ks-sim%nghost:,:)
     real(dp), intent(out) :: flux(5)
-    real(dp) :: vl(4),vr(4),vf(4),gl(4),gr(4),grad(4,3),tau(3),theta,xf,distance,divu
+    real(dp) :: vl(4),vr(4),vf(4),gl(4),gr(4),grad(4,3),tau(3),theta,xf,distance,divu,mu
     integer :: right(3),a
     right=p;right(axis)=right(axis)+1
     call primitive_at(q,p,sim,nse,js,ks,vl)
@@ -81,8 +81,9 @@ contains
       tau(a)=grad(a,axis)+grad(axis,a)
     end do
     tau(axis)=tau(axis)-2._dp/3*divu
-    flux(1)=0;flux(2:4)=tau/nse%reynolds
-    flux(5)=(dot_product(vf(1:3),tau)+nse%gamma/((nse%gamma-1)*nse%prandtl)*grad(4,axis))/nse%reynolds
+    mu=nse_dynamic_viscosity(nse,vf(4))
+    flux(1)=0;flux(2:4)=mu*tau
+    flux(5)=(dot_product(vf(1:3),tau)+nse%gamma/((nse%gamma-1)*nse%prandtl)*grad(4,axis))*mu
   end subroutine
 
   subroutine add_viscous_fv2_rhs(q,rhs,sim,nse,js,je,ks,ke)

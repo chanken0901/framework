@@ -2,7 +2,7 @@ module mod_input_reader
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use mod_precision, only : dp
   use mod_common_config, only : simulation_config, update_derived_config
-  use mod_model_config, only : gpe_config, nse_config
+  use mod_model_config, only : gpe_config, nse_config, validate_nse_transport
   implicit none
   private
 
@@ -158,6 +158,8 @@ contains
     real(dp) :: fh_boltzmann_number
     integer :: fh_seed
     integer :: fh_boundary_model(6)
+    character(len=32) :: viscosity_model
+    real(dp) :: viscosity_temperature_ref, sutherland_ratio
     real(dp) :: gamma, cfl, small_rho, small_p, rho0, mach, reynolds, prandtl
     real(dp) :: uniform_state(5)
     real(dp) :: hit_turbulent_mach, hit_turbulent_reynolds
@@ -238,7 +240,8 @@ contains
     logical :: exists, any_boundary_face, all_boundary_faces
     namelist /nse/ uniform_state, fh_enabled, fh_boltzmann_number, fh_seed, fh_boundary_model, &
       nv, nghost, gamma, cfl, small_rho, small_p, rho0, mach, &
-      reynolds, prandtl, convective_scheme, hybrid_smooth_scheme, &
+      reynolds, prandtl, viscosity_model, viscosity_temperature_ref, sutherland_ratio, &
+      convective_scheme, hybrid_smooth_scheme, &
       hybrid_shock_scheme, hybrid_sensor, hybrid_sensor_onset, &
       hybrid_sensor_full, viscous_scheme, &
       boundary_condition, boundary_x_min, boundary_x_max, &
@@ -301,6 +304,9 @@ contains
     nghost = 3
     gamma = cfg%gamma; cfl = cfg%cfl
     small_rho = cfg%small_rho; small_p = cfg%small_p
+    viscosity_model=cfg%viscosity_model
+    viscosity_temperature_ref=cfg%viscosity_temperature_ref
+    sutherland_ratio=cfg%sutherland_ratio
     rho0 = cfg%rho0; mach = cfg%mach; reynolds = cfg%reynolds; prandtl = cfg%prandtl
     uniform_state = cfg%uniform_state
     fh_enabled = cfg%fh_enabled
@@ -451,9 +457,13 @@ contains
     cfg%nv = nv
     cfg%gamma = gamma; cfg%cfl = cfl
     cfg%small_rho = small_rho; cfg%small_p = small_p
+    cfg%viscosity_model=viscosity_model
+    cfg%viscosity_temperature_ref=viscosity_temperature_ref
+    cfg%sutherland_ratio=sutherland_ratio
     cfg%rho0 = rho0; cfg%mach = mach; cfg%reynolds = reynolds; cfg%prandtl = prandtl
     cfg%uniform_state = uniform_state
     cfg%fh_enabled = fh_enabled
+    call validate_nse_transport(cfg)
     cfg%fh_boltzmann_number = fh_boltzmann_number
     cfg%fh_seed = fh_seed
     cfg%fh_boundary_model = fh_boundary_model

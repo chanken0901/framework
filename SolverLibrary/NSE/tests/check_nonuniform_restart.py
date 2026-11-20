@@ -42,12 +42,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpu", type=Path, required=True)
     parser.add_argument('--uniform', action='store_true', help='Test direct historical uniform rank SLFs')
+    parser.add_argument('--viscous-scheme', choices=['central6','fv2'], default='central6')
     parser.add_argument("--cuda", type=Path)
     parser.add_argument("--mpi", type=Path)
     parser.add_argument("--mpi-cuda", type=Path)
     parser.add_argument("--mpiexec", type=Path)
     parser.add_argument("--work-dir", type=Path, required=True)
     args = parser.parse_args()
+    if args.uniform and args.viscous_scheme=='fv2':
+        parser.error('fv2 requires grid_mapping=sinh; omit --uniform')
     commands = {"cpu": [str(args.cpu.resolve())]}
     if args.cuda:
         commands["cuda"] = [str(args.cuda.resolve())]
@@ -63,7 +66,7 @@ def main():
     template = template.replace("nsteps=20", "nsteps=4").replace("output_frequency=20", "output_frequency=2")
     template = template.replace("convective_scheme='keep2'", "convective_scheme='hybrid'")
     template = template.replace("hybrid_smooth_scheme='keep2'", "hybrid_smooth_scheme='keep6'")
-    template = template.replace("viscous_scheme='fv2'", "viscous_scheme='central6'")
+    template = template.replace("viscous_scheme='fv2'", f"viscous_scheme='{args.viscous_scheme}'")
     if args.uniform:
         template = template.replace("grid_mapping='sinh', grid_stretch=0.4,1.0,1.5", "grid_mapping='uniform'")
 

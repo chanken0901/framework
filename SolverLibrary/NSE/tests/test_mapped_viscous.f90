@@ -12,6 +12,7 @@ program test_mapped_viscous
   real(dp) :: x,s,u,v,w,t,pi,heat,expected(4),err(3),balance(4),ke,weight
   integer :: pass,n,i,j,k
   pi=acos(-1._dp)
+  nse%viscosity_model='constant'
   sim%grid_mapping='sinh';sim%mapped_keep6=.true.;sim%nghost=6
   sim%ny=8;sim%nz=8
   nse%viscous_scheme='central6';nse%reynolds=50;nse%prandtl=.72_dp

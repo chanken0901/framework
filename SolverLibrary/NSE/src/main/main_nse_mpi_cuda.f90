@@ -117,6 +117,8 @@ program main_nse_mpi_cuda
   do while (sim%t < sim%t_max .and. sim%step < sim%nsteps)
     sim%t1 = MPI_Wtime()
     if (.not. sim%use_fixed_dt) then
+      if(nse%viscosity_model=='sutherland' .and. nse%viscous_scheme/='none') &
+        call nse_gpu_mpi_exchange(halo,gpu)
       call nse_gpu_compute_dt(gpu, sim%dt)
       call mp_allminr8(sim%dt)
     end if

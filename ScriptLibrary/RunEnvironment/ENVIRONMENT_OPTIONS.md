@@ -1,5 +1,8 @@
 # 実行環境設計書の選択肢一覧
 
+バージョン2では`select.case`の代わりに`simulation`で計算種類と使用機能を選ぶ。
+[新仕様と手順](ENVIRONMENT_V2.md)を参照。以下の`select.case`による選択はバージョン1向け。
+
 > Windows／Linuxのコマンドとパスの対応は[`../../docs/WINDOWS_LINUX_COMMANDS.md`](../../docs/WINDOWS_LINUX_COMMANDS.md)を参照してください。Linuxでは`linux_gnu_mpi`または`linux_hpc_slurm`など、実行機に対応する選択肢を使用します。
 
 **版:** 1.7

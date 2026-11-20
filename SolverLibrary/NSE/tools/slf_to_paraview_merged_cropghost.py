@@ -94,12 +94,14 @@ def read_slf(path: str | Path, *, allow_nonuniform: bool = False) -> SLFData:
         if raw_data.size != count:
             raise EOFError(f"{path}: data size mismatch: expected {count}, got {raw_data.size}")
         physics = f.read(80)
+        if physics.startswith(b"NSEPAR2\0"):
+            _read_exact(f, 48)  # viscosity model, reference temperature, S/Tref
         marker = f.read(8)
         grid_header = grid_values = None
         if marker == b"NSEGRID1" or int(meta[7]) == 1:
             if not allow_nonuniform:
                 raise ValueError("Nonuniform SLF: uniform-grid postprocessing/FFT is not applicable")
-            if marker != b"NSEGRID1" or not physics.startswith(b"NSEPAR1\0"):
+            if marker != b"NSEGRID1" or physics[:8] not in {b"NSEPAR1\0", b"NSEPAR2\0"}:
                 raise ValueError("Nonuniform SLF lacks grid/physical metadata")
             grid_header = struct.unpack("<15i", _read_exact(f, 60))
             grid_values = struct.unpack("<15d", _read_exact(f, 120))

@@ -1,0 +1,182 @@
+"""Scenario generation and non-destructive same-number regeneration."""
+import copy
+import json
+import sys
+import subprocess
+import tempfile
+import unittest
+from argparse import Namespace
+from pathlib import Path
+from unittest.mock import patch
+
+SCRIPT = Path(__file__).resolve().parents[1]
+ROOT = SCRIPT.parents[1]
+sys.path.insert(0, str(SCRIPT))
+from prepare_environment import prepare, EnvironmentError
+from simulation_design import validate_simulation, scenario_case, dump_case_yaml
+from case_input import render_case_input, CaseInputError
+from case_placeholders import REQUIRED, required_paths
+from environment_replacement import install_environment
+from yaml_support import load_yaml
+
+
+class EnvironmentV2Tests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.design = load_yaml(SCRIPT / "environment.nse.v2.yaml")
+        self.design["simulation"]["scenario"] = "taylor_green"
+        self.design["simulation"]["convection"] = "keep6"
+        self.design["destination"] = {"root": str(self.root / "runs"),
+                                      "case_index": str(self.root / "runs/case_index.csv")}
+        self.design["source"] = {"framework_root": str(ROOT)}
+        self.path = self.root / "design.yaml"
+
+    def generate(self, **changes):
+        self.path.write_text(json.dumps(self.design), encoding="utf-8")
+        args = Namespace(design=str(self.path), framework_root=None, output=None,
+                         model=None, profile=None, case_id=None, overwrite=False,
+                         update=False, replace=False, archive=False, archive_format=None, dry_run=False)
+        for key, value in changes.items():
+            setattr(args, key, value)
+        return prepare(args)
+
+    def test_scenario_generates_draft_and_staged_validator_rejects_it(self):
+        self.design["simulation"].update(scenario="shock_tube_turbulence_interaction", convection="hybrid_keep6_weno5z")
+        output = self.generate()
+        case = output / "cases/case0001/case.yaml"
+        document = load_yaml(case)
+        self.assertEqual(set(document["flow"]), {"type", "shock_tube", "imported_turbulence"})
+        self.assertEqual(document["boundary"]["faces"]["x_min"]["type"], "reflective")
+        self.assertEqual(document["boundary"]["reference_states"]["driven"]["source"], "shock_tube.driven")
+        self.assertFalse((case.parent / "input.dat").exists())
+        self.assertTrue((case.parent / "docs/README.md").is_file())
+        self.assertTrue((output / "tools/case_placeholders.py").is_file())
+        with self.assertRaisesRegex(CaseInputError, "unset required parameters.*diaphragm_position"):
+            render_case_input(case, output / "SolverLibrary/NSE/solver_manifest.yaml", "nse", "cuda_single")
+        result = subprocess.run([sys.executable, str(output / "tools/case_input.py"),
+            "--case", str(case), "--manifest", str(output / "SolverLibrary/NSE/solver_manifest.yaml"),
+            "--model", "nse", "--profile", "cuda_single"], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unset required parameters", result.stderr)
+        self.assertFalse((case.parent / "input.dat").exists())
+
+    def fill_tgv(self, output):
+        path = output / "cases/case0001/case.yaml"
+        case = load_yaml(path)
+        case["flow"]["taylor_green"]["amplitude"] = 1.0
+        case["physics"]["nse"].update(mach_number=0.5, reynolds_number=100.0)
+        case["grid"].update(nx=16, ny=16, nz=16, x_min=0.0, x_max=6.283185307179586,
+                            y_min=0.0, y_max=6.283185307179586, z_min=0.0, z_max=6.283185307179586)
+        case["time"].update(cfl=0.25, t_max=0.1, nsteps=10)
+        self.assertEqual(required_paths(case), [])
+        path.write_text(dump_case_yaml(case), encoding="utf-8")
+        return path
+
+    def test_update_preserves_case_data_and_backups_without_new_number(self):
+        output = self.generate()
+        case = self.fill_tgv(output)
+        original = case.read_bytes()
+        (case.parent / "initial_data").mkdir()
+        (case.parent / "initial_data/data.bin").write_bytes(b"input-data")
+        (output / "results").mkdir()
+        (output / "results/result.bin").write_bytes(b"result-data")
+        (output / "config/custom.yaml").write_text("user: true", encoding="utf-8")
+        (case.parent / "docs/user.md").write_text("notes", encoding="utf-8")
+        self.design["simulation"].update(scenario="shock_tube_turbulence_interaction", convection="hybrid_keep6_weno5z")
+        updated = self.generate(update=True, case_id="1")
+        self.assertEqual(updated, output)
+        self.assertEqual(case.read_bytes(), original)
+        self.assertEqual((case.parent / "initial_data/data.bin").read_bytes(), b"input-data")
+        self.assertEqual((output / "results/result.bin").read_bytes(), b"result-data")
+        self.assertEqual((output / "config/custom.yaml").read_text(encoding="utf-8"), "user: true")
+        self.assertTrue((case.parent / "input.dat").is_file())
+        self.assertTrue(list(case.parent.glob("docs.previous-*/user.md")))
+        backups = list((output.parent / ".environment-backups").iterdir())
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "cases/case0001/case.yaml").read_bytes(), original)
+        self.assertFalse((output.parent / "nse_case0002").exists())
+
+    def test_replace_creates_new_case_and_retains_old_results(self):
+        output = self.generate()
+        path = self.fill_tgv(output)
+        original = path.read_bytes()
+        (path.parent / "result.bin").write_bytes(b"old")
+        self.design["simulation"].update(scenario="hit")
+        self.generate(replace=True, case_id="case0001")
+        self.assertEqual(load_yaml(path)["flow"]["type"], "hit")
+        self.assertFalse((path.parent / "result.bin").exists())
+        backup = next((output.parent / ".environment-backups").iterdir())
+        self.assertEqual((backup / "cases/case0001/case.yaml").read_bytes(), original)
+        self.assertEqual((backup / "cases/case0001/result.bin").read_bytes(), b"old")
+
+    def test_failed_generation_leaves_old_environment_intact(self):
+        output = self.generate()
+        case = self.fill_tgv(output)
+        original = case.read_bytes()
+        with patch("prepare_environment.write_case_documentation", side_effect=RuntimeError("injected generation failure")):
+            with self.assertRaisesRegex(RuntimeError, "injected"):
+                self.generate(replace=True, case_id="case0001")
+        self.assertEqual(case.read_bytes(), original)
+        self.assertFalse((output.parent / ".environment-backups").exists())
+
+    def test_dry_run_does_not_change_existing_case(self):
+        output = self.generate()
+        before = {p.relative_to(output): p.stat().st_mtime_ns for p in output.rglob("*") if p.is_file()}
+        self.generate(update=True, case_id="case0001", dry_run=True)
+        after = {p.relative_to(output): p.stat().st_mtime_ns for p in output.rglob("*") if p.is_file()}
+        self.assertEqual(before, after)
+        self.assertFalse((output.parent / ".environment-backups").exists())
+
+    def test_fluctuating_generation_requires_explicit_noise_strength(self):
+        self.design["simulation"].update(viscosity="constant", fluctuating_hydrodynamics=True)
+        output = self.generate()
+        extension = output / "cases/case0001/config/fluctuating_hydrodynamics.yaml"
+        self.assertEqual(load_yaml(extension)["config"]["boltzmann_number"], REQUIRED)
+        self.assertEqual(load_yaml(output / "cases/case0001/case.yaml")["numerics"]["viscous_scheme"], "central6")
+
+    def test_version_one_overwrite_is_backed_up_and_still_generates_input(self):
+        self.design["schema_version"] = 1
+        self.design.pop("simulation")
+        self.design["select"]["case"] = "nse_case"
+        output = self.generate()
+        case = output / "cases/case0001/case.yaml"
+        (case.parent / "result.bin").write_bytes(b"old result")
+        self.generate(overwrite=True, case_id="case0001")
+        self.assertTrue((case.parent / "input.dat").is_file())
+        backup = next((output.parent / ".environment-backups").iterdir())
+        self.assertEqual((backup / "cases/case0001/result.bin").read_bytes(), b"old result")
+
+    def test_rejects_numerical_environment_settings_and_invalid_combinations(self):
+        for invalid in ({"flow": {}}, {"case": {"settings": {}}}, {"simulation": {"scenario": "hit", "nx": 128}}):
+            with self.subTest(invalid=invalid):
+                original = copy.deepcopy(self.design)
+                self.design.update(invalid)
+                with self.assertRaises((EnvironmentError, ValueError)):
+                    self.generate(dry_run=True)
+                self.design = original
+        self.design["simulation"].update(grid="sinh", scenario="hit")
+        with self.assertRaisesRegex(ValueError, "sinh grids"):
+            self.generate(dry_run=True)
+
+    def test_swap_failure_restores_previous_environment(self):
+        output = self.root / "old"
+        output.mkdir()
+        (output / ".generated_run_environment.json").write_text("{}")
+        (output / "data").write_bytes(b"keep")
+        staging = self.root / ".old.tmp-test"
+        staging.mkdir()
+        original_replace = Path.replace
+        def replace(path, target):
+            if path == staging:
+                raise OSError("injected rename failure")
+            return original_replace(path, target)
+        with patch.object(Path, "replace", replace):
+            with self.assertRaisesRegex(OSError, "injected"):
+                install_environment(staging, output)
+        self.assertEqual((output / "data").read_bytes(), b"keep")
+
+
+if __name__ == "__main__":
+    unittest.main()

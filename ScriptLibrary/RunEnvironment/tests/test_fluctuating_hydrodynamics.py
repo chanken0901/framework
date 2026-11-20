@@ -17,6 +17,7 @@ class FluctuatingTests(unittest.TestCase):
         self.manifest = load_yaml(root / "SolverLibrary/NSE/solver_manifest.yaml")
         self.case = test_case_input.NseCaseInputTests.case()
         self.case["physics"]["nse"]["reynolds_number"] = 100.0
+        self.case["physics"]["nse"]["viscosity_model"] = "constant"
         self.case["numerics"]["viscous_scheme"] = "central6"
         self.case["numerics"]["convective_scheme"] = "keep6"
         self.case["time"]["use_fixed_dt"] = True
@@ -191,6 +192,7 @@ class FluctuatingTests(unittest.TestCase):
                     generated = prepare(args)
                 source = generated / "SolverLibrary/NSE"
                 self.assertTrue((source / "src/gpu/nse_cuda_fluctuating.cuh").is_file())
+                self.assertTrue((source / "src/gpu/nse_cuda_variable_viscosity.cuh").is_file())
                 self.assertTrue((source / "src/extensions/fluctuating/mod_nse_fluctuating.f90").is_file())
                 self.assertEqual((source / "tests/test_cuda_fluctuating_mpi.f90").is_file(), use_mpi)
                 config = resolve_case_configuration(generated / "cases/case0001/case.yaml")
@@ -216,10 +218,10 @@ class FluctuatingTests(unittest.TestCase):
             self.assertTrue((source / "src/extensions/fluctuating/mod_nse_fluctuating.f90").is_file())
             config = resolve_case_configuration(generated / "cases/case0001/case.yaml")
             self.assertIn("fluctuating_hydrodynamics", config.extension_paths)
-            self.assertIn("hit", config.document["flow"])
-            self.assertIn("imported_turbulence", config.document["flow"])
+            self.assertNotIn("hit", config.document["flow"])
+            self.assertNotIn("imported_turbulence", config.document["flow"])
             self.assertEqual(config.document["forcing"]["type"], "none")
-            self.assertIn("hybrid", config.document["numerics"])
+            self.assertNotIn("hybrid", config.document["numerics"])
             template_text=(generated / "templates/case_template.yaml").read_text(encoding="utf-8")
             self.assertIn("Petersen-Livescu",template_text)
             self.assertIn("fh_enabled = .true.",

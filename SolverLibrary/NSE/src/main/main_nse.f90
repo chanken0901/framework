@@ -93,6 +93,8 @@ program main
     !$OMP END MASKED
     !$OMP BARRIER
 
+    if (.not. sim%use_fixed_dt .and. nse%viscosity_model=='sutherland' .and. &
+        nse%viscous_scheme/='none') call apply_nse_boundary(Q,sim,nse,js,je,ks,ke)
     !$OMP MASKED
     if (.not. sim%use_fixed_dt) then
       call compute_nse_dt(Q, sim%dt, sim, nse, js, je, ks, ke)

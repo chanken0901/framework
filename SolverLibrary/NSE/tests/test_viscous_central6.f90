@@ -16,6 +16,7 @@ program test_viscous_central6
 
   call init_simulation_config(sim)
   call init_nse_config(nse)
+  nse%viscosity_model='constant'
   sim%nx = 32
   sim%ny = 8
   sim%nz = 8

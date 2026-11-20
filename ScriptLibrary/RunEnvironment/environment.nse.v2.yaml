@@ -1,0 +1,31 @@
+# Version 2: choose the calculation here; edit numerical conditions in case.yaml.
+schema_version: 2
+environment_id: nse_scenario_workstation
+option_catalogs: []
+
+select:
+  source: local_framework
+  destination: windows_research_runs
+  model: nse
+  target: windows_gnu_msmpi
+  execution: release
+  scheduler: disabled
+  archive: none
+
+parallel:
+  use_mpi: false
+  use_openmp: false
+  use_cuda: true
+
+simulation:
+  scenario: shock_tube_turbulence_interaction
+  grid: uniform
+  viscosity: sutherland
+  convection: hybrid_keep6_weno5z
+  forcing: none
+  fluctuating_hydrodynamics: false
+
+case:
+  label: shock_tube_turbulence
+  description: Finite-driver shock tube interacting with imported turbulence
+  project_name: NSEResearch

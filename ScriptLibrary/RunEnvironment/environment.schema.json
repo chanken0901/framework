@@ -3,12 +3,216 @@
   "title": "External solver execution environment design",
   "type": "object",
   "allOf": [
-    {"anyOf": [{"required": ["source"]}, {"required": ["select"], "properties": {"select": {"required": ["source"]}}}]},
-    {"anyOf": [{"required": ["destination"]}, {"required": ["select"], "properties": {"select": {"required": ["destination"]}}}]},
-    {"anyOf": [{"required": ["model"]}, {"required": ["select"], "properties": {"select": {"required": ["model"]}}}]},
-    {"anyOf": [{"required": ["target"]}, {"required": ["select"], "properties": {"select": {"required": ["target"]}}}]},
-    {"anyOf": [{"required": ["case"]}, {"required": ["select"], "properties": {"select": {"required": ["case"]}}}]},
-    {"anyOf": [{"required": ["execution"]}, {"required": ["select"], "properties": {"select": {"required": ["execution"]}}}]}
+    {
+      "anyOf": [
+        {
+          "required": [
+            "source"
+          ]
+        },
+        {
+          "required": [
+            "select"
+          ],
+          "properties": {
+            "select": {
+              "required": [
+                "source"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "required": [
+            "destination"
+          ]
+        },
+        {
+          "required": [
+            "select"
+          ],
+          "properties": {
+            "select": {
+              "required": [
+                "destination"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "required": [
+            "model"
+          ]
+        },
+        {
+          "required": [
+            "select"
+          ],
+          "properties": {
+            "select": {
+              "required": [
+                "model"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "required": [
+            "target"
+          ]
+        },
+        {
+          "required": [
+            "select"
+          ],
+          "properties": {
+            "select": {
+              "required": [
+                "target"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "required": [
+            "case"
+          ]
+        },
+        {
+          "required": [
+            "select"
+          ],
+          "properties": {
+            "select": {
+              "required": [
+                "case"
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "simulation"
+          ]
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "required": [
+            "execution"
+          ]
+        },
+        {
+          "required": [
+            "select"
+          ],
+          "properties": {
+            "select": {
+              "required": [
+                "execution"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": 2
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "simulation"
+        ],
+        "properties": {
+          "select": {
+            "not": {
+              "required": [
+                "case"
+              ]
+            }
+          },
+          "case": {
+            "propertyNames": {
+              "enum": [
+                "id",
+                "label",
+                "description",
+                "project_name",
+                "data_root"
+              ]
+            }
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "flow"
+              ]
+            },
+            {
+              "required": [
+                "grid"
+              ]
+            },
+            {
+              "required": [
+                "time"
+              ]
+            },
+            {
+              "required": [
+                "physics"
+              ]
+            },
+            {
+              "required": [
+                "numerics"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": 1
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "simulation"
+          ]
+        }
+      }
+    }
   ],
   "required": [
     "schema_version",
@@ -16,104 +220,286 @@
     "parallel"
   ],
   "properties": {
-    "schema_version": {"const": 1},
-    "environment_id": {"type": "string", "minLength": 1},
+    "schema_version": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "environment_id": {
+      "type": "string",
+      "minLength": 1
+    },
     "option_catalogs": {
       "type": "array",
-      "items": {"type": "string", "minLength": 1}
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
     },
     "select": {
       "type": "object",
       "properties": {
-        "source": {"type": "string", "minLength": 1},
-        "destination": {"type": "string", "minLength": 1},
-        "model": {"type": "string", "minLength": 1},
-        "target": {"type": "string", "minLength": 1},
-        "case": {"type": "string", "minLength": 1},
-        "execution": {"type": "string", "minLength": 1},
-        "scheduler": {"type": "string", "minLength": 1},
-        "archive": {"type": "string", "minLength": 1}
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "case": {
+          "type": "string",
+          "minLength": 1
+        },
+        "execution": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scheduler": {
+          "type": "string",
+          "minLength": 1
+        },
+        "archive": {
+          "type": "string",
+          "minLength": 1
+        }
       },
       "additionalProperties": false
     },
     "source": {
       "type": "object",
       "properties": {
-        "framework_root": {"type": "string", "minLength": 1},
-        "model_catalog": {"type": "string"}
+        "framework_root": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_catalog": {
+          "type": "string"
+        }
       }
     },
     "destination": {
       "type": "object",
       "properties": {
-        "root": {"type": "string", "minLength": 1},
-        "case_index": {"type": "string", "minLength": 1},
-        "auto_case_number": {"type": "boolean"},
-        "case_number_width": {"type": "integer", "minimum": 1},
-        "case_number_start": {"type": "integer", "minimum": 1}
+        "root": {
+          "type": "string",
+          "minLength": 1
+        },
+        "case_index": {
+          "type": "string",
+          "minLength": 1
+        },
+        "auto_case_number": {
+          "type": "boolean"
+        },
+        "case_number_width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "case_number_start": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "model": {
       "type": "object",
       "properties": {
-        "name": {"type": "string", "minLength": 1},
-        "profile": {"type": "string", "minLength": 1, "deprecated": true},
-        "include_tests": {"type": "boolean", "deprecated": true}
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "profile": {
+          "type": "string",
+          "minLength": 1,
+          "deprecated": true
+        },
+        "include_tests": {
+          "type": "boolean",
+          "deprecated": true
+        }
       }
     },
     "solver": {
       "type": "object",
       "properties": {
-        "profile": {"type": "string", "minLength": 1},
-        "include_tests": {"type": "boolean"}
+        "profile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "include_tests": {
+          "type": "boolean"
+        }
       }
     },
     "target": {
       "type": "object",
       "properties": {
-        "type": {"type": "string", "minLength": 1},
-        "machine_profile": {"type": "string", "minLength": 1}
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "machine_profile": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "case": {
       "type": "object",
       "properties": {
-        "create": {"type": "boolean"},
-        "template": {"type": "string"},
+        "create": {
+          "type": "boolean"
+        },
+        "template": {
+          "type": "string"
+        },
         "extension_templates": {
           "type": "object",
           "propertyNames": {
-            "enum": ["multicomponent", "thermodynamics", "transport", "chemistry"]
+            "enum": [
+              "multicomponent",
+              "thermodynamics",
+              "transport",
+              "chemistry",
+              "geometry",
+              "fluctuating_hydrodynamics"
+            ]
           },
-          "additionalProperties": {"type": "string", "minLength": 1}
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         },
-        "source": {"type": "string"},
-        "id": {"type": ["string", "null"]},
-        "label": {"type": "string"},
-        "description": {"type": "string"},
-        "project_name": {"type": "string"},
-        "data_root": {"type": "string"}
+        "source": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "project_name": {
+          "type": "string"
+        },
+        "data_root": {
+          "type": "string"
+        }
       }
     },
     "execution": {
       "type": "object",
       "properties": {
-          "configuration": {"enum": ["Debug", "Release", "RelWithDebInfo"]},
-        "parallel_jobs": {"type": "integer", "minimum": 1}
+        "configuration": {
+          "enum": [
+            "Debug",
+            "Release",
+            "RelWithDebInfo"
+          ]
+        },
+        "parallel_jobs": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "parallel": {
       "type": "object",
-      "required": ["use_mpi", "use_openmp", "use_cuda"],
+      "required": [
+        "use_mpi",
+        "use_openmp",
+        "use_cuda"
+      ],
       "properties": {
-        "use_mpi": {"type": "boolean"},
-        "use_openmp": {"type": "boolean"},
-        "use_cuda": {"type": "boolean"},
-        "fft_decomposition": {"enum": ["slab", "pencil"]}
+        "use_mpi": {
+          "type": "boolean"
+        },
+        "use_openmp": {
+          "type": "boolean"
+        },
+        "use_cuda": {
+          "type": "boolean"
+        },
+        "fft_decomposition": {
+          "enum": [
+            "slab",
+            "pencil"
+          ]
+        }
       },
       "additionalProperties": false
     },
-    "scheduler": {"type": "object"},
-    "archive": {"type": "object"}
+    "scheduler": {
+      "type": "object"
+    },
+    "archive": {
+      "type": "object"
+    },
+    "simulation": {
+      "type": "object",
+      "required": [
+        "scenario"
+      ],
+      "properties": {
+        "scenario": {
+          "enum": [
+            "taylor_green",
+            "hit",
+            "uniform_flow",
+            "imported_turbulence",
+            "shock_turbulence_interaction",
+            "shock_tube_turbulence_interaction"
+          ]
+        },
+        "grid": {
+          "enum": [
+            "uniform",
+            "sinh"
+          ]
+        },
+        "viscosity": {
+          "enum": [
+            "inviscid",
+            "constant",
+            "sutherland"
+          ]
+        },
+        "convection": {
+          "enum": [
+            "keep2",
+            "keep6",
+            "weno5z_roe",
+            "hybrid_keep6_weno5z"
+          ]
+        },
+        "forcing": {
+          "enum": [
+            "none",
+            "petersen_livescu",
+            "watanabe2021"
+          ]
+        },
+        "fluctuating_hydrodynamics": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    }
   }
 }

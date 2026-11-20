@@ -1,5 +1,6 @@
 """Regression: generated templates expose mode-specific required inputs."""
 import sys
+import re
 import tempfile
 import unittest
 from argparse import Namespace
@@ -24,6 +25,18 @@ class ImportedTemplateTests(unittest.TestCase):
                 generated = prepare(args)
             case = load_yaml(generated / "cases/case0001/case.yaml")
             manifest = load_yaml(generated / "SolverLibrary/NSE/solver_manifest.yaml")
+            self.assertNotIn("imported_turbulence", case["flow"])
+            # Switching features now copies the branch from the full reference
+            # template; inactive branches are absent from the generated case.
+            reference = generated / "cases/case0001/docs/case_template.yaml"
+            self.assertTrue((reference.parent / "README.md").is_file())
+            self.assertTrue((reference.parent / "solver/physics/NSE_SHOCK_TUBE_TURBULENCE_INTERACTION.md").is_file())
+            rendered_reference = generated / "reference.yaml"
+            rendered_reference.write_text(
+                re.sub(r"\{\{\w+\}\}", "null", reference.read_text(encoding="utf-8")),
+                encoding="utf-8",
+            )
+            case["flow"]["imported_turbulence"] = load_yaml(rendered_reference)["flow"]["imported_turbulence"]
             imported = case["flow"]["imported_turbulence"]
             self.assertIn("x_length", imported)
             self.assertIsNone(imported["x_length"])

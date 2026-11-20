@@ -25,6 +25,7 @@ __device__ inline void fv2_face(const double* field,const GridView& g,const int 
       for(int a=0;a<4;++a) grad[a][d]=(1-theta)*gl[a]+theta*gr[a];
     }
   }
+  mu*=viscosity_ratio(g,vf[3]);
   const double div=grad[0][0]+grad[1][1]+grad[2][2];
   double tau[3];flux[3]=heat*grad[3][axis];
   for(int a=0;a<3;++a) {

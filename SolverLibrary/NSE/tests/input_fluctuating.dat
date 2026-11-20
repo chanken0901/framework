@@ -6,6 +6,7 @@
   output_frequency=0, write_initial=.false., write_meta=.false.
 /
 &nse
+ viscosity_model='constant',
   gamma=1.4, mach=0.1, reynolds=100, prandtl=0.72
   convective_scheme='keep6', viscous_scheme='central6'
   boundary_condition='periodic', time_integrator='ssprk3'

@@ -19,6 +19,8 @@ Navier-Stokesソルバーです。全backendの面別周期／特性無反射／
 
 ## 最初に読む文書
 
+- 粘性・熱伝導（Sutherlandが既定）: [設定と温度の単位](docs/physics/NSE_TRANSPORT.md)
+
 - SLFのFFT解析（密度・圧力・速度）: [手順と正規化](docs/postprocess/NSE_SLF_FFT.md)
 - ソルバー全体仕様・無次元化: [`docs/overview/NSE_SOLVER_SPECIFICATION.md`](docs/overview/NSE_SOLVER_SPECIFICATION.md)
 - 境界条件（全backendの面別周期／無反射／鏡像）: [`docs/numerics/NSE_BOUNDARY_CONDITIONS.md`](docs/numerics/NSE_BOUNDARY_CONDITIONS.md)

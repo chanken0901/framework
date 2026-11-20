@@ -1,8 +1,19 @@
 # 外部実行環境ジェネレーター
 
+新運用は[バージョン2の手順](ENVIRONMENT_V2.md)と
+[設計書のひな型](environment.nse.v2.yaml)を参照する。計算の種類と使用機能を選び、
+数値条件は生成後のcase.yamlで設定する。同じ番号の`--update`と`--replace`に対応する。
+バージョン1も引き続き利用できる。
+
+ケースの編集資料は`cases/<case_id>/docs/README.md`から参照する。
+`case.yaml`と同じ階層に`docs/`が生成され、詳細テンプレート、共通仕様、
+モデル別の設定例が入る。流れ場を変更するときは、typeと必要な設定ブロックを
+一緒に変更する。`docs/`は参照用で、実行時の設定には使われない。
+
 単成分NSEのLandau–Lifshitz揺らぎ拡張は`environment.nse_fluctuating.yaml`を使用する。
 必要なケースだけ`config/fluctuating_hydrodynamics.yaml`を生成する。
-揺らぎ用ケースは通常NSEテンプレートを継承し、HIT・forcingなどの設定欄を保持する。
+揺らぎ用ケースは通常NSEテンプレートを継承する。詳細な選択肢は生成環境の
+`cases/<case_id>/docs/case_template.yaml`に配置し、生成する`case.yaml`は使用する機能だけに絞る。
 `case_templates/nse_fluctuating.yaml`は生成時の差分定義で、生成後は自己完結した通常のcase.yamlになる。
 詳細は[揺らぎと既存機能の関係](../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照。
 CPU MPI/OpenMPおよびGPU常駐CUDA／MPI＋CUDA・周期／無反射境界・固定／可変dtに対応。
@@ -485,8 +496,8 @@ C:\Users\Owner\ResearchRuns\case_index.csv
 ```
 
 各実行環境の`cases`には個別の`case_index.csv`を置きません。共通台帳は
-`case.yaml`を階層名付きの列へ展開するため、GPE・NSE・流れ場固有の条件が増えても
-自動的に新しい列が追加されます。`case_key`は`gpe:case0002`のようにモデル名と
+新規作成時は固定の概要列を持ちます。詳細条件は[比較CSV](CASE_INDEX.md)として
+必要なときに出力します。既存の全列台帳は明示的に再構築するまで従来形式を保ちます。`case_key`は`gpe:case0002`のようにモデル名と
 case番号を組み合わせ、モデル間で同じcase番号を使用しても区別します。
 
 `--dry-run`はディレクトリを作成しないため、続けて実際の生成を行うと同じ番号が
@@ -756,31 +767,23 @@ Slurmジョブごとの再ビルドを避けます。MPIプロセス数は`SLURM
 
 ## 更新と再生成
 
-生成環境は編集元ではありません。ソルバーや共通スクリプトを変更した場合はローカル
-FrameWorkを更新し、Gitへ記録してから`--overwrite`で再生成します。NASへの同期は
-テストとGit更新の後に行います。削除対象がこのツールの生成物であることを示す
-`.generated_run_environment.json`がないディレクトリは上書きしません。
-
-`windows_research_runs`のように自動採番が有効な設計では、上書きするcase番号を
-必ず`--case-id`で指定します。対象指定のない`--overwrite`は次の空き番号を
-生成せず、誤操作防止のエラーになります。
+コード・ツール・資料を更新するときは`--update --case-id case0015`を使用します。
+編集済みcase.yaml、拡張設定、ケース内データ・結果を保持して同じ番号で再生成します。
+計算の種類を選び直してcaseも作り直す場合は`--replace`を使用します。
+`--overwrite`は`--replace`の互換名です。どちらも旧環境を削除しません。
 
 ```powershell
-$tool = "C:\Users\Owner\Documents\Codex\FrameWork\ScriptLibrary\RunEnvironment"
-$design = "$env:USERPROFILE\ResearchRuns\Designs\nse.yaml"
-
-# case0015を置換する計画だけを確認
-python "$tool\prepare_environment.py" $design `
-  --case-id case0015 --overwrite --dry-run
-
-# nse_case0015を削除して、現在のFrameWorkから再生成
-python "$tool\prepare_environment.py" $design `
-  --case-id case0015 --overwrite
+$tool = "C:/Users/Owner/Documents/Codex/FrameWork/ScriptLibrary/RunEnvironment"
+$design = "$env:USERPROFILE/ResearchRuns/Designs/nse.yaml"
+python "$tool/prepare_environment.py" $design --update --case-id case0015 --dry-run
+python "$tool/prepare_environment.py" $design --update --case-id case0015
 ```
 
-上書きでは`build`、`cases`、計算結果を含む生成環境全体を置換します。残す必要がある
-`case.yaml`や`output`は実行前に別の場所へ退避してください。生成先を完全なパスで
-指定する従来の`--output <path> --overwrite`も引き続き利用できます。
+実行前に計算・編集を終了してください。新環境を一時領域で生成してから旧環境を
+`.environment-backups/`へ退避し、切り替えます。生成失敗時は旧環境を残します。
+生成済みマーカーのないフォルダは置換しません。自動採番では対象番号の指定が必須です。
+更新対象・保持対象・必要な空き容量は[バージョン2の手順](ENVIRONMENT_V2.md)を参照。
+直接の出力先指定には`--output <path> --update`または`--output <path> --replace`を使います。
 
 ## NSEの平面衝撃波–乱流干渉
 

@@ -7,7 +7,7 @@ module mod_nse_gpu
   use mod_grid_fvm, only: axis_x,axis_y,axis_z
   use module_mpi, only : nprocs, mp_stop
   use mod_common_config, only : simulation_config
-  use mod_model_config, only : nse_config, nse_boundary_face_count
+  use mod_model_config, only : nse_config, nse_boundary_face_count, validate_nse_transport
   use mod_nse_boundary, only : validate_boundary_scheme
   use mod_nse_fluctuating, only : validate_fh
   use mod_nse_forcing_common, only : forcing_is_enabled, &
@@ -55,6 +55,13 @@ module mod_nse_gpu
   public :: validate_nse_gpu_configuration
 
   interface
+    integer(c_int) function c_configure_transport(handle, variable, tref, s) &
+        bind(C,name="nse_cuda_configure_transport")
+      import :: c_int,c_ptr,c_double
+      type(c_ptr), value :: handle
+      integer(c_int), value :: variable
+      real(c_double), value :: tref,s
+    end function
     integer(c_int) function c_nse_cuda_configure_watanabe(handle, variance, exponent) &
         bind(C, name='nse_cuda_configure_watanabe')
       import :: c_int, c_ptr, c_double
@@ -306,6 +313,7 @@ contains
     if(trim(nse%viscous_scheme)=='fv2'.and.sim%grid_mapping/='sinh') &
       error stop 'CUDA fv2 requires stretched geometry'
     call validate_boundary_scheme(sim, nse)
+    call validate_nse_transport(nse)
     call validate_fh(sim,nse)
     if (trim(adjustl(nse%time_integrator)) /= "ssprk3") then
       error stop "CUDA backend currently supports time_integrator=ssprk3"
@@ -440,6 +448,9 @@ contains
       nse%forcing_denominator_floor, nse%forcing_max_coefficient, &
       nse%hybrid_sensor_onset, nse%hybrid_sensor_full)
     call require_success(status, "initialize NSE CUDA context")
+    status=c_configure_transport(context%handle,merge(1_c_int,0_c_int,nse%viscosity_model=='sutherland'), &
+      nse%viscosity_temperature_ref,nse%sutherland_ratio)
+    call require_success(status,"configure NSE viscosity and heat conduction")
     if (trim(nse%forcing_scheme) == 'watanabe2021') then
       status = c_nse_cuda_configure_watanabe(context%handle, nse%forcing_target_velocity_variance, &
         nse%forcing_feedback_exponent)

@@ -1,4 +1,5 @@
 module mod_model_config
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use mod_precision, only : dp
   implicit none
   private
@@ -7,6 +8,7 @@ module mod_model_config
   public :: init_gpe_config, init_nse_config
   public :: print_gpe_config, print_nse_config
   public :: resolve_nse_flow_parameters
+  public :: nse_dynamic_viscosity, validate_nse_transport
   public :: nse_boundary_face_count
   public :: nse_face_x_min, nse_face_x_max, nse_face_y_min
   public :: nse_face_y_max, nse_face_z_min, nse_face_z_max
@@ -38,6 +40,11 @@ module mod_model_config
     real(dp) :: mach = 0.5_dp
     real(dp) :: reynolds = 0.0_dp
     real(dp) :: prandtl = 0.72_dp
+    character(len=32) :: viscosity_model = 'sutherland'
+    ! Reference temperature in the solver variable theta=p/rho (not kelvin).
+    real(dp) :: viscosity_temperature_ref = 1.0_dp
+    ! S/T_ref for air: 110.4 K / 273.15 K. Override for other gases.
+    real(dp) :: sutherland_ratio = 110.4_dp/273.15_dp
     character(len=32) :: convective_scheme = 'keep6'
     character(len=32) :: hybrid_smooth_scheme = 'keep6'
     character(len=32) :: hybrid_shock_scheme = 'weno5z_roe'
@@ -139,6 +146,29 @@ module mod_model_config
 
 contains
 
+  subroutine validate_nse_transport(cfg)
+    type(nse_config), intent(in) :: cfg
+    if (cfg%viscosity_model /= 'constant' .and. cfg%viscosity_model /= 'sutherland') &
+      error stop 'viscosity_model must be constant or sutherland'
+    if (.not.all(ieee_is_finite([cfg%viscosity_temperature_ref,cfg%sutherland_ratio]))) &
+      error stop 'transport temperature parameters must be finite'
+    if (cfg%viscosity_temperature_ref<=0.or.cfg%sutherland_ratio<0) &
+      error stop 'viscosity_temperature_ref must be positive and sutherland_ratio nonnegative'
+    if(cfg%fh_enabled.and.cfg%viscosity_model/='constant') &
+      error stop 'fluctuating hydrodynamics requires explicit viscosity_model=constant'
+  end subroutine
+
+  pure real(dp) function nse_dynamic_viscosity(cfg,temperature) result(mu)
+    type(nse_config), intent(in) :: cfg
+    real(dp), intent(in) :: temperature
+    real(dp) :: ratio
+    mu=1.0_dp/cfg%reynolds
+    if(cfg%viscosity_model=='sutherland') then
+      ratio=temperature/cfg%viscosity_temperature_ref
+      mu=mu*sqrt(ratio)*(ratio/(ratio+cfg%sutherland_ratio))*(1+cfg%sutherland_ratio)
+    end if
+  end function
+
   subroutine init_gpe_config(cfg)
     type(gpe_config), intent(out) :: cfg
     cfg = gpe_config()
@@ -233,6 +263,9 @@ contains
     write(u,'(A,ES16.8)') 'cfl    = ', cfg%cfl
     write(u,'(A,ES16.8)') 'rho0   = ', cfg%rho0
     write(u,'(A,ES16.8)') 'mach   = ', cfg%mach
+    write(u,'(A,A)') 'viscosity_model = ', trim(cfg%viscosity_model)
+    write(u,'(A,ES16.8)') 'viscosity_temperature_ref = ', cfg%viscosity_temperature_ref
+    write(u,'(A,ES16.8)') 'sutherland_ratio = ', cfg%sutherland_ratio
     write(u,'(A,ES16.8)') 'reynolds   = ', cfg%reynolds
     write(u,'(A,ES16.8)') 'prandtl   = ', cfg%prandtl
     write(u,'(A,L1)') 'fh_enabled = ', cfg%fh_enabled

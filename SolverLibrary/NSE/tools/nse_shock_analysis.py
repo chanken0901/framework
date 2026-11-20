@@ -140,15 +140,21 @@ def shock_surface(pressure, x, direction, search, upstream, downstream,
     valid &= np.isfinite(ratio) & (ratio >= min_ratio)
     position[~valid] = np.nan
     strength[~valid] = np.nan
-    return dict(shock_x=position, valid=valid, pressure_gradient=strength, pressure_ratio=ratio)
+    pressure_jump = averages[1]-averages[0]
+    for field in (*averages, pressure_jump):
+        field[~valid] = np.nan
+    return dict(shock_x=position, valid=valid, pressure_gradient=strength, pressure_ratio=ratio,
+                upstream_p=averages[0], downstream_p=averages[1], pressure_jump=pressure_jump)
 
 
 def surface_summary(surface):
     values = surface['shock_x'][surface['valid']]
     result = dict(surface_valid_count=int(values.size), surface_total_count=int(surface['valid'].size),
                   surface_valid_fraction=float(np.mean(surface['valid'])))
-    for key, function in [('mean',np.mean),('std',np.std),('min',np.min),('max',np.max)]:
-        result['surface_x_'+key] = float(function(values)) if values.size else float('nan')
+    for field, prefix in [('shock_x', 'surface_x'), ('pressure_jump', 'surface_pressure_jump')]:
+        values = surface[field][surface['valid']]
+        for key, function in [('mean',np.mean),('std',np.std),('min',np.min),('max',np.max)]:
+            result[prefix+'_'+key] = float(function(values)) if values.size else float('nan')
     return result
 
 
@@ -300,6 +306,8 @@ def main(argv=None):
                 'shock_x':'Face of largest signed gradient of yz-mean pressure within search/tracking range; grid-scale resolution.',
                 'shock_surface':'NPZ shock_x[j,k]=x_s(y[j],z[k],time), independent pressure-gradient maximum on each x line; invalid lines are NaN with valid=False.',
                 'surface_statistics':'Mean, population standard deviation (ddof=0), min/max over valid lines; equal transverse cell areas. Always inspect valid_fraction.',
+                'pressure_jump':'NPZ pressure_jump[j,k]=downstream_p[j,k]-upstream_p[j,k]; pressures averaged in the specified x-distance windows relative to each local shock_x. Invalid lines are NaN. Same pressure units as SLF-derived pressure.',
+                'surface_pressure_jump_statistics':'surface_pressure_jump_mean/std/min/max use the same valid lines as surface_x statistics; std is population standard deviation (ddof=0). These differ from pressure differences sampled around the mean-profile front.',
                 'surface_tracking':'max-shift applied per line to previous selected valid position; invalid previous lines reacquire within global search range.',
                 'shock_speed':'Signed dx_shock/dt using saved times; interior nonuniform central differences, endpoints one-sided. Single time: NaN.',
                 'R':'Plane Reynolds covariance about each yz-plane volume mean; uu,vv,ww,uv,uw,vw.',

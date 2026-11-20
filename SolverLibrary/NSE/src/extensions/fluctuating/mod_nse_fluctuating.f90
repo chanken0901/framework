@@ -4,7 +4,7 @@ module mod_nse_fluctuating
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use mod_precision, only: dp
   use mod_common_config, only: simulation_config
-  use mod_model_config, only: nse_config
+  use mod_model_config, only: nse_config, validate_nse_transport
   use mod_fh_random, only: fh_normal
   use mod_grid_fvm, only: axis_x,axis_y,axis_z
   implicit none
@@ -38,6 +38,7 @@ contains
     type(nse_config), intent(in) :: nse
     integer :: face
     if (.not. nse%fh_enabled) return
+    call validate_nse_transport(nse)
     if (sim%use_fixed_dt) then
       if (.not. ieee_is_finite(sim%dt) .or. sim%dt<=0) error stop 'FH requires finite positive dt'
     end if

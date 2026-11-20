@@ -44,6 +44,9 @@ energy:   div(Sigma . u + Xi)
 
 ## 無次元化
 
+この拡張は`viscosity_model: constant`を明示して使用する。標準のSutherlandモデルとの
+併用は未対応であり、入力時にエラーとなる。配布する揺動流体テンプレートはconstantを設定済み。
+
 本ソルバーで`theta = p/rho = R_specific*T_physical/U_ref^2`とすると、
 
 ```text
@@ -107,7 +110,9 @@ MPI版は既存のy-z分割と保存変数のhalo交換を使用する。乱数�
 揺らぎは独立したソルバーではなく、`model: nse`の任意拡張として扱う。
 新規生成では通常NSEの`case_templates/nse.yaml`を共通元にし、
 `nse_fluctuating.yaml`は拡張参照とデモ既定値だけを変更する差分定義になった。
-HIT、保存乱流、forcing、境界、hybrid、出力等の設定欄と説明は共通元から継承する。
+HIT、保存乱流、forcing、境界、hybrid、出力等の設定欄と説明は共通元から
+`templates/case_template.yaml`へ継承する。新規の`case.yaml`には使用する機能の設定だけを残す。
+機能を切り替える際は、この参照テンプレートから必要なセクションをコピーする。
 欄が存在することと、揺らぎ有効時にその組合せが対応済みであることは区別する。
 当初は全周期境界が制約だったが、2026-10-15に無反射面を追加した。
 KEEP6・固定dtはデモ既定値であり必須条件ではない。
@@ -116,7 +121,7 @@ KEEP6・固定dtはデモ既定値であり必須条件ではない。
 元の差分ファイルをSetupCaseへ直接渡さない。生成後のcase編集に継承処理は介在せず、
 既存case.yamlの条件を自動変更することもない。元テンプレート更新の適用には再生成が必要。
 
-HITとPetersen–Livescu forcingの入力はLLNSの有効／無効で保持する。
+選択したHITとPetersen–Livescu forcingの入力はLLNSの有効／無効で保持する。
 CPUでは`cpu_mpi_2decomp_fftw`、単一GPUでは`cuda_single`、MPI＋CUDAでは
 `cuda_mpi_cufftmp`が必要で、自動profile選択に従う。forcingは既定`none`のまま。
 HIT＋forcing＋LLNSの長時間統計検証済みという意味ではない。

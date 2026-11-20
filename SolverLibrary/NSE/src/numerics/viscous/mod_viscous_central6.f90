@@ -1,7 +1,7 @@
 module mod_viscous_scheme
   use mod_precision, only : dp
   use mod_common_config, only : simulation_config
-  use mod_model_config, only : nse_config
+  use mod_model_config, only : nse_config, nse_dynamic_viscosity, validate_nse_transport
   use mod_viscous_fv2, only: add_viscous_fv2_rhs
   use mod_grid_fvm, only: axis_x,axis_y,axis_z
   implicit none
@@ -72,6 +72,11 @@ contains
       return
     end if
 
+    if(nse%viscosity_model=='sutherland') then
+      call add_variable_central6(rhs,sim,nse,js,je,ks,ke)
+      return
+    end if
+
     inverse_reynolds = 1.0_dp / nse%reynolds
     heat_coefficient = nse%gamma / &
       ((nse%gamma-1.0_dp) * nse%prandtl)
@@ -120,6 +125,68 @@ contains
     !$OMP END DO
   end subroutine add_viscous_rhs
 
+  subroutine add_variable_central6(rhs,sim,nse,js,je,ks,ke)
+    type(simulation_config), intent(in) :: sim
+    type(nse_config), intent(in) :: nse
+    integer, intent(in) :: js,je,ks,ke
+    real(dp), intent(inout) :: rhs(1-sim%nghost:,js-sim%nghost:,ks-sim%nghost:,:)
+    real(dp), parameter :: c2(3)=[1.5_dp,-.15_dp,1._dp/90]
+    real(dp) :: inverse(3),mu0,mup,weight,heat,da,db,result(4),base,other_value
+    integer :: i,j,k,d,a,r,sign,p(3),center(3)
+    inverse=[1/sim%dx,1/sim%dy,1/sim%dz]
+    heat=nse%gamma/((nse%gamma-1)*nse%prandtl)
+    ! Symmetric pair flux: .5*(D2(mu*f)-f*D2(mu)+mu*D2(f)).
+    ! This is conservative and sixth order, including variable mu derivatives.
+    ! Cross fluxes use D6(mu*D6(f)) on different axes: three corner halos suffice.
+    !$OMP DO collapse(2) schedule(static)
+    do k=ks,ke
+      do j=js,je
+        do i=1,sim%nx
+          center=[i,j,k];result=0
+          mu0=nse_dynamic_viscosity(nse,primitive(i,j,k,4))
+          do d=1,3
+            base=energy_quadratic(center,d)+heat*primitive(i,j,k,4)
+            do r=1,3
+              do sign=-1,1,2
+                p=center;p(d)=p(d)+sign*r
+                mup=nse_dynamic_viscosity(nse,primitive(p(1),p(2),p(3),4))
+                weight=.5_dp*(mu0+mup)*c2(r)*inverse(d)**2
+                do a=1,3
+                  other_value=primitive(p(1),p(2),p(3),a)-primitive(i,j,k,a)
+                  if(a==d) other_value=other_value*4._dp/3
+                  result(a)=result(a)+weight*other_value
+                end do
+                result(4)=result(4)+weight*(energy_quadratic(p,d)+ &
+                  heat*primitive(p(1),p(2),p(3),4)-base)
+                weight=sign*d1_positive(r)*inverse(d)*mup
+                do a=1,3
+                  if(a==d) cycle
+                  select case(a)
+                  case(1)
+                    da=derivative_x(primitive(:,:,:,d),p(1),p(2),p(3),sim,js,ks)
+                    db=derivative_x(primitive(:,:,:,a),p(1),p(2),p(3),sim,js,ks)
+                  case(2)
+                    da=derivative_y(primitive(:,:,:,d),p(1),p(2),p(3),sim,js,ks)
+                    db=derivative_y(primitive(:,:,:,a),p(1),p(2),p(3),sim,js,ks)
+                  case(3)
+                    da=derivative_z(primitive(:,:,:,d),p(1),p(2),p(3),sim,js,ks)
+                    db=derivative_z(primitive(:,:,:,a),p(1),p(2),p(3),sim,js,ks)
+                  end select
+                  result(a)=result(a)+weight*da
+                  result(d)=result(d)-weight*(2._dp/3)*db
+                  result(4)=result(4)+weight*(primitive(p(1),p(2),p(3),a)*da- &
+                    (2._dp/3)*primitive(p(1),p(2),p(3),d)*db)
+                end do
+              end do
+            end do
+          end do
+          rhs(i,j,k,2:5)=rhs(i,j,k,2:5)+result
+        end do
+      end do
+    end do
+    !$OMP END DO
+  end subroutine
+
   subroutine add_mapped_central6(rhs,sim,nse,js,je,ks,ke)
     type(simulation_config), intent(in) :: sim
     type(nse_config), intent(in) :: nse
@@ -156,6 +223,7 @@ contains
                 (primitive(p(1),p(2),p(3),:)-primitive(m(1),m(2),m(3),:))/metric(d)
             end do
           end do
+          mu=nse_dynamic_viscosity(nse,primitive(i,j,k,4))
           trace=gradient(1,1)+gradient(2,2)+gradient(3,3)
           do a=1,3
             do b=1,3
@@ -245,34 +313,61 @@ contains
     real(dp), intent(in) :: q(1-sim%nghost:, js-sim%nghost:, &
       ks-sim%nghost:, :)
     real(dp), intent(out) :: dt_limit
-    integer :: i, j, k
+    integer :: i, j, k, d, r, p(3)
     real(dp) :: minimum_density, maximum_diffusivity, inverse_spacing_square
+    real(dp) :: rho, temperature, spectral_radius, neighbor_rho, maximum_mu
 
     dt_limit = huge(1.0_dp)
     if (.not. viscosity_is_enabled(nse)) return
 
     minimum_density = huge(1.0_dp)
+    maximum_diffusivity=0
     do k = ks, ke
       do j = js, je
         do i = 1, sim%nx
-          minimum_density = min(minimum_density, &
-            max(q(i,j,k,1), nse%small_rho))
+          rho=max(q(i,j,k,1),nse%small_rho)
+          minimum_density=min(minimum_density,rho)
+          temperature=max((nse%gamma-1)*(q(i,j,k,5)- &
+            .5_dp*sum(q(i,j,k,2:4)**2)/rho),nse%small_p)/rho
+          maximum_mu=nse_dynamic_viscosity(nse,temperature)
+          if(nse%viscosity_model=='sutherland') then
+            ! Face/stress fluxes sample neighbor coefficients. Bound these with
+            ! the CENTER density, including hot boundary/partition halo values.
+            do d=1,3
+              do r=-3,3
+                p=[i,j,k];p(d)=p(d)+r
+                neighbor_rho=max(q(p(1),p(2),p(3),1),nse%small_rho)
+                temperature=max((nse%gamma-1)*(q(p(1),p(2),p(3),5)- &
+                  .5_dp*sum(q(p(1),p(2),p(3),2:4)**2)/neighbor_rho),nse%small_p)/neighbor_rho
+                maximum_mu=max(maximum_mu,nse_dynamic_viscosity(nse,temperature))
+              end do
+            end do
+          end if
+          maximum_diffusivity=max(maximum_diffusivity,maximum_mu/rho)
         end do
       end do
     end do
 
-    maximum_diffusivity = max(4.0_dp/3.0_dp, &
-      nse%gamma/nse%prandtl) / (nse%reynolds*minimum_density)
+    spectral_radius=d2_spectral_radius
+    if(nse%viscosity_model=='constant') then
+      maximum_diffusivity = max(4.0_dp/3.0_dp, &
+        nse%gamma/nse%prandtl) / (nse%reynolds*minimum_density)
+    else
+      ! Absolute stencil bound for variable diagonal and cross fluxes.
+      spectral_radius=299.0_dp/45.0_dp
+      maximum_diffusivity=maximum_diffusivity*max(4.0_dp,nse%gamma/nse%prandtl)
+    end if
     inverse_spacing_square = 1.0_dp/(sim%dx*sim%dx) + &
       1.0_dp/(sim%dy*sim%dy) + 1.0_dp/(sim%dz*sim%dz)
     dt_limit = diffusion_stability_radius / &
-      (d2_spectral_radius*maximum_diffusivity*inverse_spacing_square)
+      (spectral_radius*maximum_diffusivity*inverse_spacing_square)
   end subroutine viscous_dt_limit
 
   subroutine validate_viscous_scheme(nse)
     type(nse_config), intent(in) :: nse
     character(len=32) :: requested
 
+    call validate_nse_transport(nse)
     requested = trim(adjustl(nse%viscous_scheme))
     if (requested /= 'none' .and. requested /= 'fv2' .and. requested /= viscous_scheme_name()) then
       write(*,'(A,A,A)') 'ERROR: unsupported viscous scheme "', &

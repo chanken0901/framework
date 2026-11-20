@@ -1037,12 +1037,16 @@ class NseCaseTemplateTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn("forcing:\n  # choices: none, petersen_livescu", template)
-        self.assertIn("  type: none\n  petersen_livescu:\n", template)
+        self.assertIn("  type: none\n", template)
+        self.assertIn("\n  petersen_livescu:\n", template)
+        self.assertIn("\n  watanabe2021:\n", template)
         self.assertIn(
             "# choices: full_spectrum, low_wavenumber", template
         )
         self.assertIn("# choices: auto, 2decomp_fftw, cufft", template)
-        self.assertIn("    target_dissipation: 0.1", template)
+        self.assertIn("    target:\n", template)
+        self.assertIn("      type: direct\n", template)
+        self.assertIn("      direct:\n        dissipation: 0.1", template)
         self.assertNotIn("\n  target_dissipation: 0.1", template)
 
 

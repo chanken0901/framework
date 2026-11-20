@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Maintain one flattened case index outside generated run environments."""
+"""Maintain a compact case index and export detailed condition comparisons."""
 
 from __future__ import annotations
 
@@ -109,6 +109,7 @@ def row_from_case(
     case_path: Path,
     index_path: Path,
     registered_at_utc: str = "",
+    full: bool = False,
 ) -> dict[str, str]:
     case_id = str(_nested(case, "case_id", "")).strip()
     if not case_id:
@@ -134,6 +135,8 @@ def row_from_case(
         "registered_at_utc": registered_at_utc or now,
         "updated_at_utc": now,
     }
+    if not full:
+        return row
     flattened: dict[str, str] = {}
     _flatten(case, "", flattened)
     for key in SUMMARY_FLAT_KEYS:
@@ -280,6 +283,8 @@ def sync_case_document(
                 case_path=case_path,
                 index_path=index_path,
                 registered_at_utc=registered,
+                # Preserve existing full indexes until an explicit rebuild.
+                full=bool(set(existing_columns) - set(BASE_COLUMNS)),
             )
         )
         retained.sort(key=lambda row: (row.get("model", ""), row.get("case_id", "")))
@@ -337,18 +342,20 @@ def _environment_records(root: Path) -> list[tuple[Path, dict[str, Any]]]:
     return records
 
 
-def rebuild_case_index(root: Path, index_path: Path, dry_run: bool = False) -> int:
+def rebuild_case_index(
+    root: Path,
+    index_path: Path,
+    dry_run: bool = False,
+    *,
+    format: str = "summary",
+    columns: list[str] | None = None,
+    case_keys: list[str] | None = None,
+) -> int:
+    if format not in {"summary", "full"}:
+        raise GlobalCaseIndexError(f"unknown index format: {format}")
     root = root.resolve()
     index_path = index_path.resolve()
     records = _environment_records(root)
-    if dry_run:
-        print(f"[DRY-RUN] index: {index_path}")
-        for environment, lock in records:
-            print(
-                f"  {lock.get('model', '')}:{lock.get('case_id', '')} "
-                f"<- {environment}"
-            )
-        return len(records)
 
     rows: list[dict[str, str]] = []
     existing_registered: dict[str, str] = {}
@@ -364,39 +371,78 @@ def rebuild_case_index(root: Path, index_path: Path, dry_run: bool = False) -> i
         case_id = str(_nested(case, "case_id", "")).strip()
         model = str(lock.get("model") or _nested(case, "physics.model", "")).lower()
         key = f"{model}:{case_id}"
+        if case_keys and key not in case_keys:
+            continue
         rows.append(
             row_from_case(
                 case,
                 model=model,
                 profile=str(lock.get("profile", "")),
-                processes=int(lock.get("processes", 1)),
+                processes=int(_nested(case, "solver.mpi_processes", 1)),
                 environment=environment.name,
                 case_path=case_path,
                 index_path=index_path,
                 registered_at_utc=existing_registered.get(key, ""),
+                full=format == "full" or columns is not None,
             )
         )
+    if case_keys:
+        missing = set(case_keys) - {row["case_key"] for row in rows}
+        if missing:
+            raise GlobalCaseIndexError("case keys not found: " + ", ".join(sorted(missing)))
+    if columns is not None:
+        available = set(BASE_COLUMNS).union(*(set(row) for row in rows))
+        unknown = set(columns) - available
+        if unknown:
+            raise GlobalCaseIndexError("columns not found: " + ", ".join(sorted(unknown)))
+        selected_columns = set(BASE_COLUMNS) | set(columns)
+        rows = [
+            {key: value for key, value in row.items() if key in selected_columns}
+            for row in rows
+        ]
     rows.sort(key=lambda row: (row.get("model", ""), row.get("case_id", "")))
+    if dry_run:
+        print(f"[DRY-RUN] index: {index_path}; cases: {len(rows)}; format: {format}")
+        return len(rows)
+    index_path.parent.mkdir(parents=True, exist_ok=True)
     with _index_lock(index_path):
-        _write_index(index_path, rows)
+        old_columns, _ = _read_index(index_path)
+        new_columns = _columns_for(list(columns or []), rows)
+        if set(old_columns) - set(new_columns):
+            # Never discard old detail columns without retaining the original.
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            backup = index_path.with_name(f"{index_path.stem}.before-rebuild-{stamp}.csv")
+            with backup.open("xb") as handle:
+                handle.write(index_path.read_bytes())
+        _write_index(index_path, rows, list(columns or []))
     return len(rows)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build one shared, flattened case_index.csv for all run environments."
+        description="Build a compact case index or export selected conditions."
     )
     parser.add_argument("--root", required=True, help="ResearchRuns root")
     parser.add_argument("--index", help="Output CSV; default: <root>/case_index.csv")
     parser.add_argument("--rebuild", action="store_true", help="Rebuild from all cases")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--format", choices=("summary", "full"), default="summary")
+    parser.add_argument("--columns", help="Comma-separated condition paths for a comparison CSV")
+    parser.add_argument("--case-key", action="append", help="Select model:case_id; repeatable")
     args = parser.parse_args()
     try:
         root = Path(args.root).resolve()
         index = Path(args.index).resolve() if args.index else root / "case_index.csv"
         if not args.rebuild:
             raise GlobalCaseIndexError("--rebuild is required")
-        count = rebuild_case_index(root, index, args.dry_run)
+        columns = [value.strip() for value in args.columns.split(",")] if args.columns else None
+        if columns or args.case_key or args.format == "full":
+            if not args.index or index == root / "case_index.csv":
+                raise GlobalCaseIndexError("detail/comparison exports require --index pointing to a separate CSV")
+        count = rebuild_case_index(
+            root, index, args.dry_run,
+            format=args.format, columns=columns, case_keys=args.case_key,
+        )
         if not args.dry_run:
             print(f"[OK] Global case index: {index}")
             print(f"     cases: {count}")

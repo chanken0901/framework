@@ -365,12 +365,13 @@ write(u,'(A)') '}'
 
     call write_header(u, cfg, step, time, nvar, shape3, rank, variable_names)
     write(u) field
-    ! Optional v1 physics trailer; existing SLF readers read the declared
+    ! Optional v2 physics trailer; existing SLF readers read the declared
     ! data count and remain compatible. Parameters travel with this snapshot.
     if(present(nse)) then
-      write(u) 'NSEPAR1'//achar(0)
+      write(u) 'NSEPAR2'//achar(0)
       write(u) nse%gamma,nse%reynolds,nse%prandtl,nse%rho0,nse%mach
       write(u) nse%viscous_scheme
+      write(u) nse%viscosity_model,nse%viscosity_temperature_ref,nse%sutherland_ratio
     end if
     close(u)
   end subroutine write_field_real4_slf

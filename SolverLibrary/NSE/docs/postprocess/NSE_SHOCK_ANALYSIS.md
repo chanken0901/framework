@@ -198,6 +198,32 @@ with np.load('cases/case0025/shock_analysis/shock_surface_00001000.npz') as f:
 
 `shock_x`（平均圧力の最大勾配位置）と`surface_x_mean`（線ごとの検出位置の平均）は一般に一致しない。
 既存のshock_speedと前後の乱流統計は引き続き従来のshock_xを基準とする。
-波面に沿った前後領域統計、各線の速度、波面面積や傾斜は今回は追加していない。
+波面に沿った前後領域の乱流統計、各線の速度、波面面積や傾斜は今回は追加していない。
 位置は依然として格子面分解能。曲がった波面にも使えるが、x方向に単一値で検出できる必要がある。
 各線の圧縮性揺らぎを別の衝撃波と誤認する可能性があるため、探索範囲・追跡距離・有効率を確認する。
+
+## 各(y,z)の衝撃波強さ（圧力上昇）
+
+同じコマンドで、局所波面位置に追従した窓の平均圧力から
+`pressure_jump[j,k] = downstream_p[j,k] - upstream_p[j,k]` を計算する。
+`--upstream NEAR FAR` と `--downstream NEAR FAR` は各線の `shock_x[j,k]` からの
+x方向距離であり、波面法線方向の距離ではない。圧力上昇の単位はSLFから復元した圧力と同じ。
+
+`shock_surface_<step>.npz` に `(ny,nz)` 配列の `upstream_p`、`downstream_p`、
+`pressure_jump` を保存する。いずれも無効線はNaNとする。
+`shock_history.csv` に以下の時系列を保存する。
+
+- `surface_pressure_jump_mean`：有効線の圧力上昇の算術平均。
+- `surface_pressure_jump_std`：有効線の圧力上昇の母標準偏差（ddof=0）。
+- `surface_pressure_jump_min` / `surface_pressure_jump_max`：有効線の最小／最大圧力上昇。
+
+衝撃波変形の `surface_x_*` と同じ有効点・等面積重みを使い、全線が無効なら全統計をNaNとする。
+平均波面の窓から得る既存の `downstream_p - upstream_p`（CSV列の差）とは一般に一致しない。
+NPZの `pressure_ratio` は従来どおり棄却判断用の値を保持するため、有効線の選択には `valid` を使う。
+
+```python
+with np.load('cases/case0025/shock_analysis/shock_surface_00001000.npz') as f:
+    y, z = f['y'], f['z']
+    dp = f['pressure_jump']  # dp[j,k] = delta_p(y[j], z[k]); invalid lines are NaN.
+    dp_valid = dp[f['valid']]
+```
