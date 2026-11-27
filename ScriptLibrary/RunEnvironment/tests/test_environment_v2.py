@@ -25,7 +25,7 @@ class EnvironmentV2Tests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.design = load_yaml(SCRIPT / "environment.nse.v2.yaml")
+        self.design = load_yaml(SCRIPT.parent / "legacy/RunEnvironment/environment.nse.v2.yaml")
         self.design["simulation"]["scenario"] = "taylor_green"
         self.design["simulation"]["convection"] = "keep6"
         self.design["destination"] = {"root": str(self.root / "runs"),
@@ -130,11 +130,78 @@ class EnvironmentV2Tests(unittest.TestCase):
         self.assertFalse((output.parent / ".environment-backups").exists())
 
     def test_fluctuating_generation_requires_explicit_noise_strength(self):
-        self.design["simulation"].update(viscosity="constant", fluctuating_hydrodynamics=True)
+        self.design["simulation"].update(viscosity="sutherland", fluctuating_hydrodynamics=True)
         output = self.generate()
         extension = output / "cases/case0001/config/fluctuating_hydrodynamics.yaml"
         self.assertEqual(load_yaml(extension)["config"]["boltzmann_number"], REQUIRED)
-        self.assertEqual(load_yaml(output / "cases/case0001/case.yaml")["numerics"]["viscous_scheme"], "central6")
+        case = load_yaml(output / "cases/case0001/case.yaml")
+        self.assertEqual(case["numerics"]["viscous_scheme"], "central6")
+        self.assertEqual(case["physics"]["nse"]["viscosity_model"], "sutherland")
+        self.design["simulation"]["viscosity"] = "inviscid"
+        with self.assertRaisesRegex(ValueError, "requires viscous transport"):
+            self.generate(dry_run=True)
+
+    def test_common_template_switches_models_and_generates_numerical_drafts(self):
+        self.design = load_yaml(SCRIPT / "environment.yaml")
+        self.design["source"]["framework_root"] = str(ROOT)
+        self.design["destination"].update(root=str(self.root / "runs"),
+                                          case_index=str(self.root / "runs/case_index.csv"))
+        with patch("prepare_environment.DEFAULT_OPTION_CATALOG", self.root / "missing.yaml"):
+            for model, flow, input_file in (("nse", "taylor_green", "input.dat"),
+                                             ("gpe", "quantum_taylor_green", "input.nml")):
+                with self.subTest(model=model):
+                    self.design["model"]["name"] = model
+                    output = self.generate()
+                    self.assertEqual(output.name, f"{model}_case0001")
+                    case = output / "cases/case0001"
+                    document = load_yaml(case / "case.yaml")
+                    self.assertEqual(document["physics"]["model"], model)
+                    self.assertEqual(document["flow"]["type"], flow)
+                    self.assertEqual(document["grid"]["nx"], REQUIRED)
+                    self.assertFalse((case / input_file).exists())
+                    self.assertEqual(load_yaml(output / "config/machine.yaml"),
+                                     self.design["target"]["machine"])
+                    if model == "nse":
+                        self.fill_tgv(output)
+                        profile = "cpu_mpi"
+                    else:
+                        document["grid"].update(nx=16, ny=16, nz=16,
+                                                x_min=-3.14, x_max=3.14,
+                                                y_min=-3.14, y_max=3.14,
+                                                z_min=-3.14, z_max=3.14)
+                        document["time"].update(dt=0.0001, t_max=0.001, nsteps=10)
+                        (case / "case.yaml").write_text(json.dumps(document), encoding="utf-8")
+                        profile = "cpu_mpi_fftw"
+                    solver_dir = "NSE" if model == "nse" else "GPE/gp3d"
+                    input_name, namelist = render_case_input(
+                        case / "case.yaml", output / "SolverLibrary" / solver_dir / "solver_manifest.yaml",
+                        model, profile)
+                    self.assertEqual(input_name, input_file)
+                    self.assertIn("nx = 16", namelist)
+
+    def test_standalone_template_generates_complete_case_without_option_catalog(self):
+        self.design = load_yaml(SCRIPT.parent / "legacy/RunEnvironment/environment.nse.linux.yaml")
+        self.design["source"]["framework_root"] = str(ROOT)
+        self.design["destination"].update(root=str(self.root / "runs"),
+                                          case_index=str(self.root / "runs/case_index.csv"))
+        self.design["simulation"]["fluctuating_hydrodynamics"] = True
+        settings = self.design["case"]["settings"]
+        result_dir = (self.root / "saved fields").as_posix()
+        settings["output"]["directory"] = result_dir
+        settings.setdefault("physics", {})["fluctuating_hydrodynamics"] = {
+            "model": "landau_lifshitz", "enabled": True, "boltzmann_number": 1e-8, "seed": 42,
+        }
+        with patch("prepare_environment.DEFAULT_OPTION_CATALOG", self.root / "missing.yaml"):
+            output = self.generate()
+        case_dir = output / "cases/case0001"
+        case = load_yaml(case_dir / "case.yaml")
+        self.assertEqual(required_paths(case), [])
+        self.assertNotIn("extensions", case)
+        self.assertFalse((case_dir / "config/fluctuating_hydrodynamics.yaml").exists())
+        self.assertEqual(float(case["physics"]["fluctuating_hydrodynamics"]["boltzmann_number"]), 1e-8)
+        self.assertEqual(case["output"]["directory"], result_dir)
+        self.assertIn(f'output_dir = "{result_dir}"', (case_dir / "input.dat").read_text())
+        self.assertEqual(load_yaml(output / "config/machine.yaml"), self.design["target"]["machine"])
 
     def test_version_one_overwrite_is_backed_up_and_still_generates_input(self):
         self.design["schema_version"] = 1
@@ -149,7 +216,8 @@ class EnvironmentV2Tests(unittest.TestCase):
         self.assertEqual((backup / "cases/case0001/result.bin").read_bytes(), b"old result")
 
     def test_rejects_numerical_environment_settings_and_invalid_combinations(self):
-        for invalid in ({"flow": {}}, {"case": {"settings": {}}}, {"simulation": {"scenario": "hit", "nx": 128}}):
+        for invalid in ({"flow": {}}, {"case": {"settings": {"case_id": "case9999"}}},
+                        {"simulation": {"scenario": "hit", "nx": 128}}):
             with self.subTest(invalid=invalid):
                 original = copy.deepcopy(self.design)
                 self.design.update(invalid)

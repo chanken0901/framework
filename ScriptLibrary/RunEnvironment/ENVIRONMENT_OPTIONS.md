@@ -1,5 +1,9 @@
 # 実行環境設計書の選択肢一覧
 
+この資料は選択肢カタログを使う旧設計書向けです。新規にGPEまたはNSEの環境を作る場合は[共通設計書の手順](ENVIRONMENT_V2.md#新規作成とケース編集)を使います。
+
+各例で`$framework`を設定するときは、各自のFrameWorkのクローン先のルートで実行します。`--framework-root`でそのクローンをコピー元に指定します。
+
 バージョン2では`select.case`の代わりに`simulation`で計算種類と使用機能を選ぶ。
 [新仕様と手順](ENVIRONMENT_V2.md)を参照。以下の`select.case`による選択はバージョン1向け。
 
@@ -32,12 +36,12 @@ Stage 5の`nse_multicomponent_reactor`は`multicomponent`、`thermodynamics`、
 
 Stage 6の`nse_multicomponent_reactive`は`multicomponent`、`thermodynamics`、
 `transport`、`chemistry`をすべて生成する。実行環境設計書は
-`environment.nse_multicomponent.reactive.yaml`、solver profileは
+`../legacy/RunEnvironment/environment.nse_multicomponent.reactive.yaml`、solver profileは
 `cpu_serial_reactive`である。
 
 Stage 7の`nse_multicomponent_reactive_shock_tube`も4拡張をすべて生成し、
 x方向二状態反応流、面別物理境界、時系列出力を追加する。実行環境設計書は
-`environment.nse_multicomponent.reactive_boundaries.yaml`、solver profileは
+`../legacy/RunEnvironment/environment.nse_multicomponent.reactive_boundaries.yaml`、solver profileは
 `cpu_serial_reactive_boundaries`である。
 
 ## NSE CUDA
@@ -60,22 +64,24 @@ CPU/MPI版と同じ`environment.nse.yaml`をひな型として使い、`parallel
 切り替えます。
 
 ```powershell
-$tool = "C:\Users\Owner\Documents\Codex\FrameWork\ScriptLibrary\RunEnvironment"
+$framework = (Get-Location).Path
+$tool = "$framework\ScriptLibrary\RunEnvironment"
 $design = "$env:USERPROFILE\ResearchRuns\Designs\nse_cuda.yaml"
 
-Copy-Item "$tool\environment.nse.yaml" $design
+Copy-Item "$tool\..\legacy\RunEnvironment\environment.nse.yaml" $design
 ```
 
 Linux（bash）:
 
 ```bash
-tool="$HOME/Research/FrameWork/ScriptLibrary/RunEnvironment"
+framework="$(pwd -P)"
+tool="$framework/ScriptLibrary/RunEnvironment"
 design="$HOME/ResearchRuns/Designs/nse_cuda.yaml"
 mkdir -p "$(dirname "$design")"
-cp "$tool/environment.nse.yaml" "$design"
+cp "$tool/../legacy/RunEnvironment/environment.nse.yaml" "$design"
 ```
 
-Linuxではコピー後に`source.framework_root`、`destination`、`select.target`も
+Linuxではコピー後に`destination`、`select.target`も
 Linux用へ変更します。
 
 コピーした設計書を次のように変更します。
@@ -92,15 +98,15 @@ parallel:
 ```
 
 ```powershell
-python "$tool\prepare_environment.py" $design --dry-run
-python "$tool\prepare_environment.py" $design
+python "$tool\prepare_environment.py" --framework-root "$framework" $design --dry-run
+python "$tool\prepare_environment.py" --framework-root "$framework" $design
 ```
 
 Linux（bash）:
 
 ```bash
-python3 "$tool/prepare_environment.py" "$design" --dry-run
-python3 "$tool/prepare_environment.py" "$design"
+python3 "$tool/prepare_environment.py" --framework-root "$framework" "$design" --dry-run
+python3 "$tool/prepare_environment.py" --framework-root "$framework" "$design"
 ```
 
 生成後は`run_case.py --prepare`、`--validate-only`、`--build`、`--run`の順に
@@ -122,36 +128,36 @@ python3 "$tool/prepare_environment.py" "$design"
 標準候補と設計書から追加された候補をまとめて表示します。
 
 ```powershell
-python .\prepare_environment.py .\environment.gpe.yaml --list-options
+python .\prepare_environment.py ..\legacy\RunEnvironment\environment.gpe.yaml --list-options
 ```
 
 ```bash
-python3 ./prepare_environment.py ./environment.gpe.yaml --list-options
+python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml --list-options
 ```
 
 特定の分類だけを表示できます。
 
 ```powershell
-python .\prepare_environment.py .\environment.gpe.yaml --list-options source
-python .\prepare_environment.py .\environment.gpe.yaml --list-options model
-python .\prepare_environment.py .\environment.gpe.yaml --list-options destination
+python .\prepare_environment.py ..\legacy\RunEnvironment\environment.gpe.yaml --list-options source
+python .\prepare_environment.py ..\legacy\RunEnvironment\environment.gpe.yaml --list-options model
+python .\prepare_environment.py ..\legacy\RunEnvironment\environment.gpe.yaml --list-options destination
 ```
 
 ```bash
-python3 ./prepare_environment.py ./environment.gpe.yaml --list-options source
-python3 ./prepare_environment.py ./environment.gpe.yaml --list-options model
-python3 ./prepare_environment.py ./environment.gpe.yaml --list-options destination
+python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml --list-options source
+python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml --list-options model
+python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml --list-options destination
 ```
 
 外部ツールで処理するときはJSONで出力できます。
 
 ```powershell
-python .\prepare_environment.py .\environment.gpe.yaml `
+python .\prepare_environment.py ..\legacy\RunEnvironment\environment.gpe.yaml `
   --list-options model --options-format json
 ```
 
 ```bash
-python3 ./prepare_environment.py ./environment.gpe.yaml \
+python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml \
   --list-options model --options-format json
 ```
 
@@ -161,10 +167,10 @@ python3 ./prepare_environment.py ./environment.gpe.yaml \
 
 | ID | 用途 |
 |---|---|
-| `framework_relative` | 設計書を`RunEnvironment`内に置く場合にローカルFrameWorkを相対参照 |
-| `local_framework` | `C:\Users\Owner\Documents\Codex\FrameWork`を参照 |
-| `mozart_nas` | 同期先の`\\Mozart\share\FrameWork`を参照 |
-| `hpc_mounted_framework` | 特別な運用でLinuxの`/mnt/framework/FrameWork`を参照 |
+| `framework_relative` | 設計書を`RunEnvironment`直下に置く場合にローカルFrameWorkを相対参照。付属の下位フォルダ内の設計書には階層に合わせた値を設定済み |
+| `local_framework` | 標準カタログの既存ローカルパス。各自のクローンを使う場合は`--framework-root`で指定 |
+| `mozart_nas` | 標準カタログに登録済みのNASミラー |
+| `hpc_mounted_framework` | 標準カタログに記録されたスパコン専用のマウント先を参照 |
 
 ### destination
 
@@ -315,8 +321,8 @@ parallel:
 
 ```yaml
 destination:
-  root: D:/ResearchRuns/case0042
-  case_index: D:/ResearchRuns/case_index.csv
+  root: ~/ResearchRuns/case0042
+  case_index: ~/ResearchRuns/case_index.csv
 
 execution:
   parallel_jobs: 16
@@ -347,7 +353,7 @@ sbatch --nodes=1 --ntasks-per-node=8 --cpus-per-task=2 submit.slurm
 
 ## 候補の追加
 
-`environment_options.local.example.yaml`を参考に、設計書と同じフォルダへ
+[追加カタログの例](../legacy/RunEnvironment/environment_options.local.example.yaml)を参考に、設計書と同じフォルダへ
 独自カタログを作ります。
 
 ```yaml
@@ -361,8 +367,8 @@ options:
       label: Workstation NVMe
       description: 高速なローカル作業領域
       values:
-        root: E:/ResearchRuns/gpe_case0001
-        case_index: E:/ResearchRuns/case_index.csv
+        root: ~/Runs/gpe_case0001
+        case_index: ~/Runs/case_index.csv
 
   execution:
     release_large_build:

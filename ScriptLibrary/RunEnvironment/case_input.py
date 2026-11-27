@@ -1898,8 +1898,6 @@ def _resolve_nse_fh(case, nse, backend):
         raise CaseInputError(f"{label}.model must be landau_lifshitz")
     if not enabled:
         return {"fh_enabled": False}
-    if nse.get("viscosity_model", "sutherland") != "constant":
-        raise CaseInputError("Landau-Lifshitz requires explicit viscosity_model: constant")
     if nested(case, "time.use_fixed_dt", True):
         _positive_float(nested(case, "time.dt"), "time.dt")
     if nse.get("viscous_scheme") != "central6":
@@ -2048,8 +2046,6 @@ def render_nse(
     ratio = _positive_float(nse.get("sutherland_ratio", 110.4 / 273.15),
                             "sutherland_ratio", allow_zero=True)
     nse["sutherland_ratio"] = ratio
-    if nse.get("fh_enabled", False) and nse["viscosity_model"] != "constant":
-        raise CaseInputError("fluctuating hydrodynamics requires viscosity_model: constant")
     hit_values = _resolve_nse_hit(case)
     nse.update(hit_values)
     if source_parameters is not None:

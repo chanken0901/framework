@@ -19,8 +19,8 @@ Linuxでは原則として`python3`を使用します。環境によって`pytho
 | 操作 | Windows（PowerShell） | Linux（bash） |
 |---|---|---|
 | ホームディレクトリ | `$env:USERPROFILE` | `$HOME` |
-| ディレクトリ移動 | `Set-Location C:\Research\FrameWork` | `cd "$HOME/Research/FrameWork"` |
-| ディレクトリ作成 | `New-Item -ItemType Directory -Force C:\Research` | `mkdir -p "$HOME/Research"` |
+| ディレクトリ移動 | `Set-Location -LiteralPath "$HOME\Research\FrameWork"` | `cd "$HOME/Research/FrameWork"` |
+| ディレクトリ作成 | `New-Item -ItemType Directory -Force "$HOME\Research"` | `mkdir -p "$HOME/Research"` |
 | ファイルコピー | `Copy-Item source destination` | `cp source destination` |
 | ディレクトリコピー | `Copy-Item source destination -Recurse` | `cp -a source destination` |
 | 存在確認 | `Test-Path .\path` | `test -e ./path` |
@@ -38,8 +38,8 @@ Linuxでは原則として`python3`を使用します。環境によって`pytho
 ### Windows（PowerShell）
 
 ```powershell
-New-Item -ItemType Directory -Path C:\Research -Force
-Set-Location C:\Research
+New-Item -ItemType Directory -Path "$HOME\Research" -Force
+Set-Location -LiteralPath "$HOME\Research"
 git clone https://github.com/chanken0901/framework.git FrameWork
 Set-Location .\FrameWork
 git status
@@ -57,24 +57,49 @@ git status
 
 ## 4. 作業開始時にmainを更新する
 
-次のGitコマンド自体は両OS共通です。FrameWorkルートで実行します。
+FrameWorkルートで `git status` と `git remote -v` を確認します。ファイル変更が残っていれば、先に[Git運用マニュアル](guides/GIT運用マニュアル.md#151-working-treeがcleanでない)を確認してください。途中でエラーが出た場合は後続の行へ進みません。
+
+**公式を直接クローンした場合**（`origin` が公式）
 
 ```console
+git fetch origin --prune
 git switch main
-git pull --ff-only origin main
-git status
+git merge --ff-only origin/main
+git log --oneline origin/main..main
 ```
 
-fork運用で`upstream`から更新する場合も両OS共通です。
+**fork方式**（`origin` が自分のfork、`upstream` が公式）
 
 ```console
+git fetch upstream --prune
 git switch main
-git fetch upstream
 git merge --ff-only upstream/main
-git push origin main
+git log --oneline upstream/main..main
 ```
+
+どちらの場合も、最後の行にコミットが表示されたら作業ブランチを作る前に[Git運用マニュアルの例外対応](guides/GIT運用マニュアル.md#152-pullがfast-forwardできない)を確認します。空なら作業ブランチを作成できます。
 
 ## 5. Python環境を準備する
+
+Ubuntu系LinuxでOpen MPIとgfortranを導入済みの場合は、補助ツールとMPIの開発用ファイルを確認します。
+単成分NSEのビルドにはCMake 3.24以上が必要です。GPEの標準CPU＋MPI版を使うときはFFTWの開発用ファイルも追加します。
+
+```bash
+sudo apt update
+sudo apt install git build-essential cmake ninja-build libopenmpi-dev python3 python3-venv python3-pip
+
+cmake --version
+ninja --version
+gfortran --version
+mpifort --showme:command
+mpirun --version
+```
+
+GPEの標準CPU＋MPI版を使う場合は次を追加します。
+
+```bash
+sudo apt install libfftw3-dev
+```
 
 ### Windows（PowerShell）
 
@@ -96,61 +121,36 @@ python3 -m pip install pyyaml numpy
 
 ## 6. 外部実行環境を生成する
 
-以下では、FrameWorkを`$HOME/Research/FrameWork`、計算環境を
-`$HOME/ResearchRuns`へ置くLinux例を示します。設計書の`select.target`はLinuxでは
-`linux_gnu_mpi`または利用機関用プロファイル、Slurm環境では`linux_hpc_slurm`を
-選択します。
+FrameWorkのクローン先のルートで実行します。WindowsとLinuxは同じ[共通設計書](../ScriptLibrary/RunEnvironment/environment.yaml)を使用します。
+コピーを開いて `model.name` に `gpe` または `nse` を設定します。`source.framework_root` と `destination` に実際の絶対パスを記入します。生成後は `cases/<case_id>/case.yaml` を開き、数値条件と計算結果の出力先 `output.directory` を指定します。WindowsのコンパイラやMPIの設定は、[共通設計書の手順](../ScriptLibrary/RunEnvironment/ENVIRONMENT_V2.md#windowsの場合)に従って `target.machine` に記入します。
 
 ### Windows（PowerShell）
 
 ```powershell
-$framework = "C:\Users\Owner\Documents\Codex\FrameWork"
-$tool = "$framework\ScriptLibrary\RunEnvironment"
-$designs = "$env:USERPROFILE\ResearchRuns\Designs"
-
-New-Item -ItemType Directory -Path $designs -Force
-Copy-Item "$tool\environment.nse.yaml" "$designs\nse_case0001.yaml"
-python "$tool\prepare_environment.py" "$designs\nse_case0001.yaml" --dry-run
-python "$tool\prepare_environment.py" "$designs\nse_case0001.yaml"
+$tool = Join-Path (Get-Location).Path 'ScriptLibrary\RunEnvironment'
+$designs = Join-Path $env:USERPROFILE 'ResearchRuns\Designs'
+New-Item -ItemType Directory -Path $designs -Force | Out-Null
+$design = Join-Path $designs 'environment.yaml'
+Copy-Item "$tool\environment.yaml" $design -Confirm
+notepad $design
+python "$tool\prepare_environment.py" $design --dry-run
 ```
 
 ### Linux（bash）
 
-```bash
-framework="$HOME/Research/FrameWork"
-tool="$framework/ScriptLibrary/RunEnvironment"
-designs="$HOME/ResearchRuns/Designs"
+`designs` には書き込み可能な共有フォルダのパスを使います。
 
+```bash
+tool="$(pwd -P)/ScriptLibrary/RunEnvironment"
+designs="/mnt/research-share/ResearchRuns/Designs"
 mkdir -p "$designs"
-cp "$tool/environment.nse.yaml" "$designs/nse_case0001.yaml"
+design="$designs/environment.yaml"
+cp -i "$tool/environment.yaml" "$design"
+nano "$design"
+python3 "$tool/prepare_environment.py" "$design" --dry-run
 ```
 
-コピーした設計書を開き、少なくとも次の項目をLinux用へ変更します。
-
-```yaml
-select:
-  source: framework_relative
-  destination: local_generated
-  target: linux_gnu_mpi
-
-source:
-  framework_root: ${HOME}/Research/FrameWork
-
-destination:
-  root: ${HOME}/ResearchRuns
-  case_index: ${HOME}/ResearchRuns/case_index.csv
-  auto_case_number: true
-```
-
-変更後に生成します。
-
-```bash
-python3 "$tool/prepare_environment.py" "$designs/nse_case0001.yaml" --dry-run
-python3 "$tool/prepare_environment.py" "$designs/nse_case0001.yaml"
-```
-
-生成先は設計書の`select.destination`と`destination`上書きで決まります。Linuxでは
-Windows用の`local_framework`、`windows_research_runs`、`windows_gnu_msmpi`を残さないでください。
+ドライランでモデルと実行環境の生成先を確認し、`--dry-run` を外して生成します。
 
 ## 7. 入力生成、検証、ビルド、テスト、実行
 

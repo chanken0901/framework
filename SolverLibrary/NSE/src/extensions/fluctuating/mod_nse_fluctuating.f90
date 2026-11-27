@@ -4,7 +4,7 @@ module mod_nse_fluctuating
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use mod_precision, only: dp
   use mod_common_config, only: simulation_config
-  use mod_model_config, only: nse_config, validate_nse_transport
+  use mod_model_config, only: nse_config, validate_nse_transport, nse_dynamic_viscosity
   use mod_fh_random, only: fh_normal
   use mod_grid_fvm, only: axis_x,axis_y,axis_z
   implicit none
@@ -96,7 +96,7 @@ contains
     real(dp) :: z(9),a,b,mu,kappa,h(3)
     integer :: c,ii,jj,kk
     ii=modulo(i-1,sim%nx); jj=modulo(j-1,sim%ny); kk=modulo(k-1,sim%nz)
-    mu=1.0_dp/nse%reynolds
+    mu=nse_dynamic_viscosity(nse,t)
     kappa=mu*nse%gamma/((nse%gamma-1)*nse%prandtl)
     ! Exterior low-face anchors have independent counters, never periodic aliases.
     if(i==0.and.nse%boundary_face_type(1)/='periodic') ii=sim%nx
@@ -150,8 +150,6 @@ contains
     logical :: active(3)
     real(dp) :: u(3),up(3),t,tp,h(3),grad(3,3),heat(3),stress(3,3),vel(3,3),mu,kappa,divu
     if (.not. nse%fh_enabled) return
-    h=[sim%dx,sim%dy,sim%dz]; mu=1/nse%reynolds
-    kappa=mu*nse%gamma/((nse%gamma-1)*nse%prandtl)
     !$OMP MASKED
     call workspace(sim,js,je,ks,ke)
     !$OMP END MASKED
@@ -178,6 +176,11 @@ contains
             u=nse%boundary_reference_velocity(:,lowface)
             t=nse%boundary_reference_p(lowface)/nse%boundary_reference_rho(lowface)
           end if
+          if (.not. stochastic) then
+            ! Use the same anchor temperature as fh_sample for transport and noise.
+            mu=nse_dynamic_viscosity(nse,t)
+            kappa=mu*nse%gamma/((nse%gamma-1)*nse%prandtl)
+          end if
           grad=0;heat=0;vel=0;active=.false.
           do d=1,3
             if(outside==1.and.lowface/=2*d-1) cycle
@@ -195,7 +198,7 @@ contains
               tp=nse%boundary_reference_p(face)/nse%boundary_reference_rho(face)
             end if
             grad(:,d)=(up-u)/h(d)
-            heat(d)=kappa*(tp-t)/h(d)
+            if (.not. stochastic) heat(d)=kappa*(tp-t)/h(d)
             vel(:,d)=0.5_dp*(up+u)
           end do
           if (stochastic) then

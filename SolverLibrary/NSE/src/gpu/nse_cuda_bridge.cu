@@ -856,6 +856,12 @@ __device__ inline void keep_face_flux_cuda(
   }
 }
 
+struct FhCflView {
+  bool enabled = false;
+  bool nonperiodic_low_face[3]{};
+  double low_reservoir_temperature[3]{};
+};
+
 __global__ void wave_speed_kernel(
     const double* q,
     double* speed,
@@ -870,6 +876,7 @@ __global__ void wave_speed_kernel(
     double inverse_dy,
     double inverse_dz,
     bool viscous_enabled,
+    FhCflView fh,
     std::size_t physical_count) {
   const std::size_t linear =
       static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -904,11 +911,22 @@ __global__ void wave_speed_kernel(
     constexpr double diffusion_stability_radius = 2.0;
     double maximum_mu_ratio=viscosity_ratio(grid,pressure/rho);
     if(grid.variable_viscosity) {
-      for(int d=0;d<3;++d) for(int r=-3;r<=3;++r) {
-        int p[3]={i+grid.nghost,j+grid.nghost,k+grid.nghost};p[d]+=r;
-        double nr,nu,nv,nw,np;
-        primitive_state(q,grid,cell_index(grid,p[0],p[1],p[2]),gamma,small_rho,small_p,nr,nu,nv,nw,np);
-        maximum_mu_ratio=fmax(maximum_mu_ratio,viscosity_ratio(grid,np/nr));
+      // LLNS divergence uses the current and preceding flux anchors.
+      const int first_offset=fh.enabled ? -1 : -3;
+      const int last_offset=fh.enabled ? -1 : 3;
+      const int cell_coordinates[3]={i,j,k};
+      for(int d=0;d<3;++d) {
+        if(cell_coordinates[d]==0 && fh.nonperiodic_low_face[d]) {
+          if(fh.low_reservoir_temperature[d]>0.0)
+            maximum_mu_ratio=fmax(maximum_mu_ratio,viscosity_ratio(grid,fh.low_reservoir_temperature[d]));
+          continue;
+        }
+        for(int r=first_offset;r<=last_offset;++r) {
+          int p[3]={i+grid.nghost,j+grid.nghost,k+grid.nghost};p[d]+=r;
+          double nr,nu,nv,nw,np;
+          primitive_state(q,grid,cell_index(grid,p[0],p[1],p[2]),gamma,small_rho,small_p,nr,nu,nv,nw,np);
+          maximum_mu_ratio=fmax(maximum_mu_ratio,viscosity_ratio(grid,np/nr));
+        }
       }
     }
     const double maximum_diffusivity =
@@ -3430,6 +3448,19 @@ NSE_CUDA_EXPORT int nse_cuda_compute_dt(void* handle, double* dt) {
 
   if (!validate_state(context, 0)) return 1;
   if (context->grid.variable_viscosity && context->viscous_enabled && !launch_boundary(context)) return 1;
+  FhCflView fh{};
+  fh.enabled=context->fh_enabled;
+  if (fh.enabled && context->grid.variable_viscosity) {
+    const int global_start[3]={0,context->global_y_start,context->global_z_start};
+    for(int d=0;d<3;++d) {
+      const int face=2*d;
+      fh.nonperiodic_low_face[d]=global_start[d]==0 && context->boundary.type[face]!=boundary_periodic;
+      if(fh.nonperiodic_low_face[d] && context->fh_boundary_model[face]==1) {
+        const auto& ref=context->boundary.reference[face];
+        fh.low_reservoir_temperature[d]=ref[4]/ref[0];
+      }
+    }
+  }
   wave_speed_kernel<<<block_count(context->physical_count), 256>>>(
       context->q,
       context->speed,
@@ -3444,6 +3475,7 @@ NSE_CUDA_EXPORT int nse_cuda_compute_dt(void* handle, double* dt) {
       1.0 / context->dy,
       1.0 / context->dz,
       context->viscous_enabled,
+      fh,
       context->physical_count);
   if (!check_cuda(cudaGetLastError(), "CFL wave-speed kernel")) {
     return 1;
@@ -3544,7 +3576,7 @@ NSE_CUDA_EXPORT int nse_cuda_upload_axis(void* handle, int axis, int n,
 NSE_CUDA_EXPORT int nse_cuda_configure_transport(void* handle, int variable, double tref, double s) {
   auto* c=static_cast<NseCudaContext*>(handle);
   if(!c || (variable!=0 && variable!=1) || !std::isfinite(tref) || tref<=0 ||
-      !std::isfinite(s) || s<0 || (c->fh_enabled && variable)) {
+      !std::isfinite(s) || s<0) {
     set_error("invalid viscosity model or reference temperature"); return 1;
   }
   c->grid.variable_viscosity=variable!=0;
@@ -3557,7 +3589,7 @@ NSE_CUDA_EXPORT int nse_cuda_configure_transport(void* handle, int variable, dou
 NSE_CUDA_EXPORT int nse_cuda_configure_fh(void* handle, double beta, int seed, int step, const int* modes) {
   auto* c=static_cast<NseCudaContext*>(handle);
   if(!c || !std::isfinite(beta) || beta<0 || seed<0 || step<0 || c->fh_enabled ||
-      !c->viscous_enabled || c->grid.variable_viscosity) {
+      !c->viscous_enabled) {
     set_error("invalid LLNS CUDA configuration"); return 1;
   }
   if(!modes) { set_error("Missing LLNS boundary models"); return 1; }

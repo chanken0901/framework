@@ -5,7 +5,7 @@
 **更新日:** 2026-09-02
 **読み方・操作案内の追補:** 2026-11-09（数式・検証記録の再検証日ではありません）
 **対象:** SolverLibrary GPE/gp3d  
-**正本:** `C:\Users\Owner\Documents\Codex\FrameWork`
+**正本:** FrameWork直下の `SolverLibrary/GPE/gp3d`
 
 > コマンド表記: OS固有の操作はWindows（PowerShell）とLinux（bash）を併記します。共通の対応表は[`docs/WINDOWS_LINUX_COMMANDS.md`](../WINDOWS_LINUX_COMMANDS.md)を参照してください。
 
@@ -51,10 +51,10 @@
 | 検証 | 数値結果とバックエンドの同等性を確認する |
 | Codex連携 | 本書を渡して現行構造を維持したコード変更を依頼する |
 
-本書は2026-08-21時点の次のソースを直接確認して更新しています。
+本書は2026-08-21時点のソースを直接確認して更新しています。以下はFrameWork直下からの相対パスです。
 
 ```text
-C:\Users\Owner\Documents\Codex\FrameWork\SolverLibrary\GPE\gp3d
+SolverLibrary/GPE/gp3d
 ```
 
 GP3DはFrameWorkモノレポ内でGit管理されています。厳密な版はリポジトリで
@@ -899,7 +899,7 @@ CUDA eventを使って次を測定します。
 実行ファイルの第1引数で入力ファイルを指定します。
 
 ```powershell
-gp3d_sequential.exe input.nml
+.\gp3d_sequential.exe input.nml
 ```
 
 Linux（bash）:
@@ -1312,11 +1312,9 @@ CPUでは`slab`が`cpu_mpi_fftw`、`pencil`が`cpu_mpi_pencil_fftw`を選びま�
 
 ### 20.4 Windows MPI
 
-CMakeの標準MPI検出に失敗した場合、Windowsでは次のMicrosoft MPIをfallbackとして使用します。
-
-```text
-C:\Program Files (x86)\Microsoft SDKs\MPI
-```
+WindowsでCMakeの標準MPI検出に失敗した場合は、`MPI_ROOT` で指定されたMicrosoft MPI SDKを使用します。
+FrameWorkのビルドランナーを使う場合は、マシン設定の `mpi.root` に実際のSDK導入先を指定します。
+CMakeを直接使う場合は、構成時に `-DMPI_ROOT` で同じ導入先を指定します。
 
 link libraryは `msmpifec` と `msmpi` です。
 
@@ -1698,11 +1696,7 @@ abs_psi = sqrt(density)
 
 global出力とrank分割出力の両方に対応します。
 
-詳細は次を参照します。
-
-```text
-C:\Users\Owner\Documents\Codex\FrameWork\docs\guides\後処理_ParaView可視化手順書.md
-```
+詳細は[後処理・ParaView可視化手順書](後処理_ParaView可視化手順書.md)を参照します。
 
 ---
 

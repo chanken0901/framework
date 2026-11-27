@@ -2,7 +2,7 @@
 
 ## 対応範囲
 
-単成分理想気体・一定比熱比・一定粘性／熱伝導・体積粘性ゼロのLLNS拡張。
+単成分理想気体・一定比熱比・体積粘性ゼロのLLNS拡張。粘性・熱伝導には温度依存のSutherland則または一定係数を使う。
 反応や化学種は不要。無効時は従来NSEの演算経路を維持する。
 
 - 対応：直交一様格子・方向分離sinh不等間隔格子、周期／無反射境界、CPU MPI/OpenMP、CUDA／MPI+CUDA、固定／CFL可変時間刻み。
@@ -44,16 +44,21 @@ energy:   div(Sigma . u + Xi)
 
 ## 無次元化
 
-この拡張は`viscosity_model: constant`を明示して使用する。標準のSutherlandモデルとの
-併用は未対応であり、入力時にエラーとなる。配布する揺動流体テンプレートはconstantを設定済み。
+標準の`viscosity_model: sutherland`では、流束の評価点の局所温度から粘性係数を計算し、一定Prandtl数から熱伝導係数を求める。
+決定論的な粘性・熱伝導と確率的な応力・熱流束は同じ輸送係数モデルを使う。
+配布するv1の揺らぎデモは`constant`を指定する。
 
 本ソルバーで`theta = p/rho = R_specific*T_physical/U_ref^2`とすると、
 
 ```text
 beta = k_B / (rho_ref * R_specific * L_ref^3)
-mu_star = 1 / Re
-kappa_star = gamma / ((gamma-1) * Re * Pr)
+r = theta / theta_ref
+mu_star(theta) = (1 / Re) * r^(3/2) * (1+s)/(r+s)   [sutherland]
+mu_star(theta) = 1 / Re                            [constant]
+kappa_star(theta) = mu_star(theta) * gamma / ((gamma-1) * Pr)
 ```
+
+`theta_ref`は`viscosity_temperature_ref`、`s`は`sutherland_ratio`です。設定値の詳細は[粘性係数・熱伝導係数の設定](NSE_TRANSPORT.md)を参照してください。
 
 `rho_ref`、`L_ref`は有次元の基準密度・長さ、`R_specific`は気体の比気体定数。
 **有次元のk_B = 1.380649e-23をそのままYAMLへ入れない**。
@@ -131,7 +136,7 @@ HIT＋forcing＋LLNSの長時間統計検証済みという意味ではない。
 追加した場合は拒否する。反応・多成分側へ単成分専用のforcingや未対応time/output制御を
 追加した場合も拒否する。これらの機能を反応流へ移植した変更ではない。
 
-新規生成には`ScriptLibrary/RunEnvironment/environment.nse_fluctuating.yaml`を使う。
+新規生成には`ScriptLibrary/legacy/RunEnvironment/environment.nse_fluctuating.yaml`を使う。
 デモ初期場はTaylor–Green渦で、静止平衡ではない。次の参照と設定ファイルが生成される。
 既存ケースでも同様に追加できる。
 
@@ -289,8 +294,8 @@ input.datでは`fh_boundary_model`の6整数（0/1、xmin,xmax,ymin,ymax,zmin,zm
 Windows / PowerShell（FrameWork直下）：
 
 ```powershell
-python .\ScriptLibrary\RunEnvironment\prepare_environment.py .\ScriptLibrary\RunEnvironment\environment.nse_fluctuating.yaml --dry-run
-python .\ScriptLibrary\RunEnvironment\prepare_environment.py .\ScriptLibrary\RunEnvironment\environment.nse_fluctuating.yaml
+python .\ScriptLibrary\RunEnvironment\prepare_environment.py .\ScriptLibrary\legacy\RunEnvironment\environment.nse_fluctuating.yaml --framework-root "$PWD" --dry-run
+python .\ScriptLibrary\RunEnvironment\prepare_environment.py .\ScriptLibrary\legacy\RunEnvironment\environment.nse_fluctuating.yaml --framework-root "$PWD"
 # 生成ログにある実行環境フォルダへ移動し、case.yamlとconfigの物理条件を確認後：
 python .\tools\run_case.py --prepare
 python .\tools\run_case.py --validate-only
@@ -304,8 +309,8 @@ Linux / bash：設計書の`select.source`を`framework_relative`、`select.targ
 `destination.root: generated/nse_fluctuating`を指定する。
 
 ```bash
-python3 ./ScriptLibrary/RunEnvironment/prepare_environment.py ./ScriptLibrary/RunEnvironment/environment.nse_fluctuating.yaml --dry-run
-python3 ./ScriptLibrary/RunEnvironment/prepare_environment.py ./ScriptLibrary/RunEnvironment/environment.nse_fluctuating.yaml
+python3 ./ScriptLibrary/RunEnvironment/prepare_environment.py ./ScriptLibrary/legacy/RunEnvironment/environment.nse_fluctuating.yaml --framework-root "$PWD" --dry-run
+python3 ./ScriptLibrary/RunEnvironment/prepare_environment.py ./ScriptLibrary/legacy/RunEnvironment/environment.nse_fluctuating.yaml --framework-root "$PWD"
 # 生成された実行環境フォルダへ移動し、条件確認後：
 python3 ./tools/run_case.py --prepare
 python3 ./tools/run_case.py --validate-only
@@ -318,7 +323,7 @@ python3 ./tools/run_case.py --run
 
 ### CUDA用の設計書
 
-上記の生成コマンドの設計書名を`environment.nse_fluctuating.cuda.yaml`へ変更する。
+上記の生成コマンドでは、同じフォルダにある`environment.nse_fluctuating.cuda.yaml`を指定する。
 既定は単一GPUであり、MPI＋CUDAには設計書の`parallel.use_mpi`を`true`に変更する。
 `use_openmp: false`、`use_cuda: true`を維持する。profileはそれぞれ`cuda_single`、
 `cuda_mpi`が自動選択される。LLNS自体はFFTライブラリを使用しない。
@@ -335,10 +340,18 @@ GPUの選択・MPI起動設定は[NSEビルド手順](../usage/NSE_BUILD_AND_RUN
 `tests/check_mapped_fh.py`は5対流構成×2刻み方式×4実行構成の短時間比較・
 CPU保存SLFからの再スタート（計80実行）を行う。Pythonは試験ドライバのみで、
 流体演算は既存のFortran/CUDAソルバーで実行する。
-FrameWork直下からの例（Linuxではpython3および実際の実行ファイル名に変更）：
+FrameWork直下から実行する。実行ファイルの場所は実際のビルド先に合わせる。
 
-```text
+Windows（PowerShell）：
+
+```powershell
 python SolverLibrary/NSE/tests/check_mapped_fh.py --cpu build/nse-positivity-cpu/bin/solver.exe --cuda build/nse-positivity-cuda/bin/nse_cuda.exe --mpi build/nse-positivity-mpi/bin/solver.exe --mpi-cuda build/nse-positivity-mpi-cuda/bin/nse_mpi_cuda.exe --work-dir build
+```
+
+Linux（bash）：
+
+```bash
+python3 SolverLibrary/NSE/tests/check_mapped_fh.py --cpu build/nse-positivity-cpu/bin/solver --cuda build/nse-positivity-cuda/bin/nse_cuda --mpi build/nse-positivity-mpi/bin/solver --mpi-cuda build/nse-positivity-mpi-cuda/bin/nse_mpi_cuda --work-dir build
 ```
 
 MPI起動コマンドがPATHにない場合は`--mpiexec`に絶対パスを渡す。

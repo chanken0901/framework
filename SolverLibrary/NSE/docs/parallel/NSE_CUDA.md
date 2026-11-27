@@ -73,31 +73,31 @@ CPU版と同じ配置になります。入力は
 
 ## 実行環境の生成
 
-CPU/MPI版と共通のNSE設計書テンプレートをコピーします。
+FrameWorkのルートを開き、CPU/MPI版と共通のNSE設計書テンプレートをコピーします。
 
 ```powershell
-$framework = "C:\Users\Owner\Documents\Codex\FrameWork"
+$framework = (Get-Location).Path
 $tool = "$framework\ScriptLibrary\RunEnvironment"
 $designs = "$env:USERPROFILE\ResearchRuns\Designs"
 
 New-Item -ItemType Directory -Force $designs | Out-Null
 Copy-Item `
-  "$tool\environment.nse.yaml" `
+  "$tool\..\legacy\RunEnvironment\environment.nse.yaml" `
   "$designs\nse_tgv_cuda.yaml"
 ```
 
 Linux（bash）:
 
 ```bash
-framework="$HOME/Research/FrameWork"
+framework="$PWD"
 tool="$framework/ScriptLibrary/RunEnvironment"
 designs="$HOME/ResearchRuns/Designs"
 
 mkdir -p "$designs"
-cp "$tool/environment.nse.yaml" "$designs/nse_tgv_cuda.yaml"
+cp "$tool/../legacy/RunEnvironment/environment.nse.yaml" "$designs/nse_tgv_cuda.yaml"
 ```
 
-LinuxではCUDAのparallel設定に加えて、`source.framework_root`、`destination`、
+LinuxではCUDAのparallel設定に加えて、`destination`、
 `select.target`をLinux用へ変更します。cuFFTMpを使う場合は
 [`NSE_CUFFTMP.md`](NSE_CUFFTMP.md)の専用profileと要件も確認してください。
 
@@ -129,18 +129,18 @@ parallel:
 
 ```powershell
 python "$tool\prepare_environment.py" `
-  "$designs\nse_tgv_cuda.yaml" --dry-run
+  "$designs\nse_tgv_cuda.yaml" --framework-root "$framework" --dry-run
 python "$tool\prepare_environment.py" `
-  "$designs\nse_tgv_cuda.yaml"
+  "$designs\nse_tgv_cuda.yaml" --framework-root "$framework"
 ```
 
 Linux（bash）:
 
 ```bash
 python3 "$tool/prepare_environment.py" \
-  "$designs/nse_tgv_cuda.yaml" --dry-run
+  "$designs/nse_tgv_cuda.yaml" --framework-root "$framework" --dry-run
 python3 "$tool/prepare_environment.py" \
-  "$designs/nse_tgv_cuda.yaml"
+  "$designs/nse_tgv_cuda.yaml" --framework-root "$framework"
 ```
 
 生成された`nse_caseNNNN`へ移動し、通常の共通フローを実行します。
@@ -225,11 +225,10 @@ GPU上で鏡像ghostを作ります。
 
 ## ライブラリ上で直接ビルドする場合
 
-BuildSolverを使うと、WindowsのVisual Studio x64環境も自動設定されます。
+BuildSolverを使うと、WindowsのVisual Studio x64環境も自動設定されます。各例はFrameWorkのルートから実行します。
 
 ```powershell
-Set-Location `
-  "C:\Users\Owner\Documents\Codex\FrameWork\ScriptLibrary\BuildSolver"
+Set-Location -LiteralPath .\ScriptLibrary\BuildSolver
 
 python .\build_model.py .\build.yaml `
   --model nse `
@@ -240,7 +239,7 @@ python .\build_model.py .\build.yaml `
 Linux（bash）:
 
 ```bash
-cd "$HOME/Research/FrameWork/ScriptLibrary/BuildSolver"
+cd ./ScriptLibrary/BuildSolver
 python3 ./build_model.py ./build.yaml \
   --model nse \
   --profile cuda_single \
@@ -301,12 +300,14 @@ Slurmでは施設のMPI構成に従い、`mpirun`の代わりに`srun`を使う�
 
 ## GPUアーキテクチャ
 
-使用GPUに合わせて、machine profileの`cuda_architectures`を設定します。
+使用GPUに合わせて、machine profileの`cuda_architectures`を設定します。例の`<CUDA Toolkitの絶対パス>`は使用するCUDA Toolkitのインストール先に置き換えます。
+
+Windowsの設定例です。Linuxでは`cuda_compiler`を`<CUDA Toolkitの絶対パス>/bin/nvcc`にします。
 
 ```yaml
 libraries:
-  cuda_compiler: C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.3/bin/nvcc.exe
-  cuda_toolkit_root: C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.3
+  cuda_compiler: "<CUDA Toolkitの絶対パス>/bin/nvcc.exe"
+  cuda_toolkit_root: "<CUDA Toolkitの絶対パス>"
   cuda_architectures: 86
 ```
 

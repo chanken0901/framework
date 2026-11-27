@@ -101,7 +101,7 @@ FrameWorkルートから実行環境を生成する。
 Windows PowerShell:
 
 ```powershell
-python .\ScriptLibrary\RunEnvironment\prepare_environment.py .\ScriptLibrary\RunEnvironment\environment.nse_multicomponent.nozzle.yaml
+python .\ScriptLibrary\RunEnvironment\prepare_environment.py .\ScriptLibrary\legacy\RunEnvironment\environment.nse_multicomponent.nozzle.yaml --framework-root "$PWD"
 ```
 
 Linux bash:
@@ -111,7 +111,7 @@ Linux bash:
 必要なら `destination.root` と `destination.case_index` にLinux上の保存先を指定する。
 
 ```bash
-python3 ./ScriptLibrary/RunEnvironment/prepare_environment.py ./ScriptLibrary/RunEnvironment/environment.nse_multicomponent.nozzle.yaml
+python3 ./ScriptLibrary/RunEnvironment/prepare_environment.py ./ScriptLibrary/legacy/RunEnvironment/environment.nse_multicomponent.nozzle.yaml --framework-root "$PWD"
 ```
 
 生成先はコマンド末尾に表示される。そのディレクトリへ移動して次を実行する。

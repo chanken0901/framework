@@ -58,7 +58,7 @@ q_heat = -kappa(theta) * grad(theta)
 - 自動時間刻みは温度による粘性増加を考慮します。固定時間刻みでは、設定した刻みの安定性を確認してください。
 - 新しいSLF保存ファイルは`NSEPAR2`にモデル名、基準theta、sを保存します。再開時は保存元の物理設定を引き継ぎます。
 - 旧形式`NSEPAR1`は、過去の計算を再現するためconstantとして読みます。省略時の新しい既定値より、保存元設定が優先します。
-- Landau–Lifshitz揺動流体拡張はconstantのみ対応します。Sutherlandとの併用は拒否します。
+- Landau–Lifshitz揺らぎ拡張では、決定論的輸送と雑音の振幅に同じ局所粘性・熱伝導係数を使います。`sutherland`と`constant`を選択できます。
 - 旧多成分モデル・ReactingFlowは別の実装です。この設定の対象は通常の単成分NSEです。
 
 ## Reynolds数を比較するとき

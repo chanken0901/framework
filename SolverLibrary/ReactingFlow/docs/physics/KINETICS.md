@@ -63,12 +63,20 @@ Cantera 3.2.0を基準として以下を実施。データの複製配布はせ�
 
 ## 実行（FrameWorkルート）
 
-Windows PowerShell（Linux bashではpythonをpython3へ置き換える）：
+Windows PowerShell：
 
 ```powershell
 python -m pip install cantera==3.2.0 PyYAML
 python -m unittest discover -s SolverLibrary/ReactingFlow/tests
 python SolverLibrary/ReactingFlow/tools/inspect_thermo.py path/to/mechanism.yaml --temperature 1000 --pressure 101325 --mass-fractions '{"H2":0.1,"O2":0.9}' --rates
+```
+
+Linux bash（使用するPython仮想環境内）：
+
+```bash
+python3 -m pip install cantera==3.2.0 PyYAML
+python3 -m unittest discover -s SolverLibrary/ReactingFlow/tests
+python3 SolverLibrary/ReactingFlow/tools/inspect_thermo.py path/to/mechanism.yaml --temperature 1000 --pressure 101325 --mass-fractions '{"H2":0.1,"O2":0.9}' --rates
 ```
 
 `--rates`は画面JSONに瞬時速度を追加するだけで、ファイル変更・時間積分は行わない。

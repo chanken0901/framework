@@ -7,24 +7,23 @@
 
 ## Windows（PowerShell）
 
-最新版から生成した実行環境のルートで実行する。以下のcase番号は実際の環境に変更する。
+最新版から生成した実行環境のルートで実行する。例の生成先とcase番号は実際の環境に合わせる。
 既存環境には自動反映されない。更新前に計算結果・設定を保全し、
 計算結果がある環境への`prepare_environment.py --overwrite`は避ける。
 
 ```powershell
 python -m pip install numpy
-cd C:/Users/Owner/ResearchRuns/nse_case0022
+Set-Location -LiteralPath (Join-Path $HOME "ResearchRuns/nse_case0022")
 python tools/postprocess_case.py --task fft --fft-field rho --steps latest --save-fft
 ```
 
 ## Linux（bash）
 
 ```bash
+cd "$HOME/ResearchRuns/nse_case0022"
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install numpy
-# 生成した実行環境のルートから実行する。
-cd /path/to/nse_case0022
 python tools/postprocess_case.py --task fft --fft-field rho --steps latest --save-fft
 ```
 
@@ -54,7 +53,7 @@ python tools/postprocess_case.py --task all
 
 - `field_000100_rank00000.slf`等の通常の出力名を使用する。
 - MPI出力は1rankのファイルではなく、全rankがある出力ディレクトリを渡す。
-- 同じ計算の`meta.json`を自動読み込みする。別配置なら`--meta /path/to/meta.json`を指定。
+- 同じ計算の`meta.json`を自動読み込みする。別配置なら`--meta`に実際のパスを指定する。
 - ペンシル／スラブいずれもrank_rangesで結合する。解析側のMPIプロセス数設定は不要。
 - ghostを除去する。欠損、重複、重なり、時刻不一致、非有限値はエラーとする。
 - `latest`は最大ステップを選ぶが、不完全な最新出力を以前のステップに自動差し替えない。

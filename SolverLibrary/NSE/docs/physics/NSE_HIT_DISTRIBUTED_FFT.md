@@ -52,16 +52,16 @@ CPU MPI/OpenMP版は`cpu_mpi_2decomp_fftw`、MPI＋CUDA版は
 `cuda_mpi_cufftmp`を選択する。cuFFTMp版の必要環境、ビルド、実行方法は
 [`NSE_CUFFTMP.md`](../parallel/NSE_CUFFTMP.md)を参照する。
 
-PowerShellでは、インストール済み2DECOMP&FFTの場所を指定して構成する。
+PowerShellでは、MSYS2 UCRT64の`gfortran`にPATHを通し、インストール済み2DECOMP&FFTの場所を指定して構成する。
 
 ```powershell
-$env:DECOMP2D_ROOT = "C:\Users\Owner\Documents\Codex\ThirdParty\install\2decomp-fft-v2.1.0"
+$env:DECOMP2D_ROOT = Read-Host "2DECOMP&FFTのインストール先の絶対パス"
 
 cmake --fresh `
   -S . `
   -B build\hit-2decomp `
   -G Ninja `
-  -DCMAKE_Fortran_COMPILER=C:/msys64/ucrt64/bin/gfortran.exe `
+  "-DCMAKE_Fortran_COMPILER=$((Get-Command gfortran -CommandType Application).Source)" `
   -DNSE_USE_MPI=ON `
   -DNSE_MPI_PROVIDER=MSMPI `
   -DNSE_INIT_FFT_BACKEND=2decomp_fftw `
@@ -88,16 +88,24 @@ cmake --fresh \
 cmake --build build/hit-2decomp --parallel "$(nproc)"
 ```
 
-WindowsのYAMLビルドでは`config/build.hit.yaml`を使用する。このファイルは
-`windows_msmpi.yaml`を参照するため、Linuxでは上のCMake例またはLinux machine
-profileを指定したBuildSolverを使用する。
+WindowsのYAMLビルドではNSEディレクトリで`config/build.hit.yaml`を使用する。
+この設定はWindows用の`windows_msmpi.yaml`を参照する。
 
 ```powershell
 python .\tools\build_from_yaml.py .\config\build.hit.yaml --build
 ```
 
+Linuxでは、上で設定した`DECOMP2D_ROOT`を引き継いでFrameWorkのルートからBuildSolverを実行する。
+
+```bash
+python3 ./ScriptLibrary/BuildSolver/build_model.py ./ScriptLibrary/BuildSolver/build.yaml \
+  --model nse --profile cpu_mpi_2decomp_fftw \
+  --machine-profile "$PWD/ScriptLibrary/BuildSolver/machine_profiles/linux_gnu_mpi.yaml" \
+  --build
+```
+
 流れ場ごとの`environment.*.yaml`は作成しない。
-NSE共通の`ScriptLibrary/RunEnvironment/environment.nse.yaml`で
+NSE共通の`ScriptLibrary/legacy/RunEnvironment/environment.nse.yaml`で
 通常のCPU/MPI選択肢を指定する。
 
 ```yaml
@@ -120,14 +128,14 @@ parallel:
 ビルド時と実行時にケーステンプレートを直接渡す必要はない。
 
 実行環境を介さず`BuildSolver`を直接使う場合は、
-`ScriptLibrary/BuildSolver/build.local.yaml`で次のように指定できる。
+`ScriptLibrary/BuildSolver/build.local.yaml`で次のように指定できる。`<2DECOMP&FFTの絶対パス>`はインストール先に置き換える。
 
 ```yaml
 models:
   nse:
     profile: cpu_mpi_2decomp_fftw
     cmake_overrides:
-      NSE_2DECOMP_ROOT: C:/Users/Owner/Documents/Codex/ThirdParty/install/2decomp-fft-v2.1.0
+      NSE_2DECOMP_ROOT: "<2DECOMP&FFTの絶対パス>"
 ```
 
 または、ビルド前に`DECOMP2D_ROOT`環境変数を設定する。

@@ -10,6 +10,9 @@ select:
   execution: release
   scheduler: disabled
   archive: none
+source:
+  framework_root: ../../..
+
 parallel:
   # Set use_mpi: true for one rank per GPU. Keep use_openmp: false.
   use_mpi: false

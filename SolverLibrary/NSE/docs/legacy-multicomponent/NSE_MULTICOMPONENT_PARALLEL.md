@@ -92,15 +92,15 @@ MPIのみの比較では`--omp-threads 1`を使用する。
 
 ## 実行環境生成
 
-MPIには`ScriptLibrary/RunEnvironment/environment.nse_multicomponent.parallel.yaml`、
-OpenMP単独には`environment.nse_multicomponent.openmp.yaml`を使用する。
+MPIには`ScriptLibrary/legacy/RunEnvironment/environment.nse_multicomponent.parallel.yaml`、
+OpenMP単独には`ScriptLibrary/legacy/RunEnvironment/environment.nse_multicomponent.openmp.yaml`を使用する。
 生成時の既定はMPI 4プロセス、OpenMP 1スレッドである。
 生成された`case.yaml`の`solver.omp_threads`などを上記の例に合わせて編集する。
 
 Windows（PowerShell）:
 
 ```powershell
-python .\ScriptLibrary\RunEnvironment\prepare_environment.py .\ScriptLibrary\RunEnvironment\environment.nse_multicomponent.parallel.yaml
+python .\ScriptLibrary\RunEnvironment\prepare_environment.py .\ScriptLibrary\legacy\RunEnvironment\environment.nse_multicomponent.parallel.yaml --framework-root "$PWD"
 ```
 
 Linuxでは同設計書の`select.target`を`linux_gnu_mpi`、
@@ -108,7 +108,7 @@ Linuxでは同設計書の`select.target`を`linux_gnu_mpi`、
 `destination.root`と`destination.case_index`を希望するLinuxパスに指定する。
 
 ```bash
-python3 ./ScriptLibrary/RunEnvironment/prepare_environment.py ./ScriptLibrary/RunEnvironment/environment.nse_multicomponent.parallel.yaml
+python3 ./ScriptLibrary/RunEnvironment/prepare_environment.py ./ScriptLibrary/legacy/RunEnvironment/environment.nse_multicomponent.parallel.yaml --framework-root "$PWD"
 ```
 
 生成先に移動して実行する。

@@ -154,8 +154,6 @@ contains
       error stop 'transport temperature parameters must be finite'
     if (cfg%viscosity_temperature_ref<=0.or.cfg%sutherland_ratio<0) &
       error stop 'viscosity_temperature_ref must be positive and sutherland_ratio nonnegative'
-    if(cfg%fh_enabled.and.cfg%viscosity_model/='constant') &
-      error stop 'fluctuating hydrodynamics requires explicit viscosity_model=constant'
   end subroutine
 
   pure real(dp) function nse_dynamic_viscosity(cfg,temperature) result(mu)

@@ -159,7 +159,7 @@ forcing・境界・数値方式は読込み先の選択を維持するため、�
 PowerShell（ケース番号を置換）:
 
 ```powershell
-$sourceOutput = 'C:\Users\Owner\ResearchRuns\nse_case0025\cases\case0025\output'
+$sourceOutput = Join-Path $HOME "ResearchRuns\nse_case0025\cases\case0025\output"
 New-Item -ItemType Directory -Force cases/case0026/initial_data | Out-Null
 python ./SolverLibrary/NSE/tools/nse_prepare_imported_turbulence.py $sourceOutput --meta "$sourceOutput/meta.json" --step 1000 --output cases/case0026/initial_data/restart.slf
 ```
@@ -206,7 +206,15 @@ python ./tools/run_case.py --build
 python ./tools/run_case.py --run
 ```
 
-Linux/bashでは各行の`python`を`python3`に置換する。
+Linux（bash）：
+
+```bash
+python3 ./tools/run_case.py --prepare
+python3 ./tools/run_case.py --validate-only
+python3 ./tools/run_case.py --build
+python3 ./tools/run_case.py --run
+```
+
 `Restart loaded: step=..., time=...`を確認する。
 既存の生成済み環境には変更が自動反映されないので、最新ライブラリから生成する。
 

@@ -120,7 +120,7 @@ python .\ScriptLibrary\BuildSolver\build_model.py `
   --test
 
 python .\ScriptLibrary\RunEnvironment\prepare_environment.py `
-  .\ScriptLibrary\RunEnvironment\environment.nse_multicomponent.reactive_boundaries.yaml
+  .\ScriptLibrary\legacy\RunEnvironment\environment.nse_multicomponent.reactive_boundaries.yaml --framework-root "$PWD"
 ```
 
 Linux（bash）:
@@ -133,7 +133,7 @@ python3 ./ScriptLibrary/BuildSolver/build_model.py \
   --test
 
 python3 ./ScriptLibrary/RunEnvironment/prepare_environment.py \
-  ./ScriptLibrary/RunEnvironment/environment.nse_multicomponent.reactive_boundaries.yaml
+  ./ScriptLibrary/legacy/RunEnvironment/environment.nse_multicomponent.reactive_boundaries.yaml --framework-root "$PWD"
 ```
 
 生成されたケースでは`tools/run_case.py --prepare`、`--build`、`--run`の順で実行する。

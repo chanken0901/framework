@@ -1421,7 +1421,7 @@ if(BUILD_TESTING AND NSE_GPU_BACKEND STREQUAL "none" AND
   nse_apply_fortran_options(nse_test_sutherland)
   add_test(NAME nse_sutherland COMMAND $<TARGET_FILE:nse_test_sutherland>)
   set_tests_properties(nse_sutherland PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2")
-  foreach(invalid_transport invalid_model invalid_ref invalid_s nan_s fh)
+  foreach(invalid_transport invalid_model invalid_ref invalid_s nan_s)
     add_test(NAME nse_sutherland_reject_${invalid_transport}
       COMMAND $<TARGET_FILE:nse_test_sutherland> ${invalid_transport})
     set_tests_properties(nse_sutherland_reject_${invalid_transport} PROPERTIES WILL_FAIL TRUE)

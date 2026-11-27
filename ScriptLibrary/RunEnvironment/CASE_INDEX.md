@@ -27,6 +27,12 @@ FrameWorkのルートで実行する例（PowerShell）。Linuxでは`python3`�
 python ScriptLibrary/RunEnvironment/global_case_index.py --root "$HOME/ResearchRuns" --rebuild --index "$HOME/ResearchRuns/compare.csv" --case-key nse:case0001 --case-key nse:case0002 --columns grid.nx,time.dt,physics.nse.reynolds_number
 ```
 
+Linux（bash）
+
+```bash
+python3 ScriptLibrary/RunEnvironment/global_case_index.py --root "$HOME/ResearchRuns" --rebuild --index "$HOME/ResearchRuns/compare.csv" --case-key nse:case0001 --case-key nse:case0002 --columns grid.nx,time.dt,physics.nse.reynolds_number
+```
+
 - `--case-key`を繰り返してケースを選ぶ。省略時は全ケース。
 - `--columns`は合成後の設定の階層名をカンマ区切りで指定する。
 - 概要12列に指定した条件列を追加する。あるケースにない条件は空欄になる。
@@ -41,6 +47,12 @@ python ScriptLibrary/RunEnvironment/global_case_index.py --root "$HOME/ResearchR
 python ScriptLibrary/RunEnvironment/global_case_index.py --root "$HOME/ResearchRuns" --rebuild --format full --index "$HOME/ResearchRuns/case_conditions_full.csv"
 ```
 
+Linux（bash）
+
+```bash
+python3 ScriptLibrary/RunEnvironment/global_case_index.py --root "$HOME/ResearchRuns" --rebuild --format full --index "$HOME/ResearchRuns/case_conditions_full.csv"
+```
+
 階層名付きの全条件列を出力する。既存の分析処理が全条件CSVを必要とする場合に使う。
 
 ## 既存台帳の移行
@@ -51,6 +63,13 @@ python ScriptLibrary/RunEnvironment/global_case_index.py --root "$HOME/ResearchR
 ```powershell
 python ScriptLibrary/RunEnvironment/global_case_index.py --root "$HOME/ResearchRuns" --rebuild --format summary --dry-run
 python ScriptLibrary/RunEnvironment/global_case_index.py --root "$HOME/ResearchRuns" --rebuild --format summary
+```
+
+Linux（bash）
+
+```bash
+python3 ScriptLibrary/RunEnvironment/global_case_index.py --root "$HOME/ResearchRuns" --rebuild --format summary --dry-run
+python3 ScriptLibrary/RunEnvironment/global_case_index.py --root "$HOME/ResearchRuns" --rebuild --format summary
 ```
 
 列が減る再構築では元ファイルを同じディレクトリの

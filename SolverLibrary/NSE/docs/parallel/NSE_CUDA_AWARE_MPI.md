@@ -81,9 +81,11 @@ ctest --test-dir build/nse-device-mpi -R 'nse_cuda_fh_mpi|nse_mpi_cuda_' --outpu
 cuFFTMpを使うケースは既存`cuda_mpi_cufftmp`のFFT依存設定を維持してONを追加する。
 この選択はNSEのhalo通信のみを変更し、cuFFTMp内部の通信方法を変更しない。
 
-## Windows / PowerShell
+## ホストバッファ経由のMPI通信
 
-現在のMS-MPI環境では直接通信を使わず、ビルドオプションはOFFのままにする。
+生成環境のルートから実行する。WindowsのMS-MPIではビルド時の`NSE_ENABLE_CUDA_AWARE_MPI`をOFFにする。
+
+Windows（PowerShell）：
 
 ```powershell
 $env:NSE_CUDA_MPI_TRANSPORT = 'staged'
@@ -91,7 +93,15 @@ python .\tools\run_case.py --build
 python .\tools\run_case.py --run
 ```
 
-Windows側からLinux向け実行環境を生成・転送する場合は、Linux側のビルドでONにする。
+Linux（bash、ホストバッファ経由を指定する場合）：
+
+```bash
+export NSE_CUDA_MPI_TRANSPORT=staged
+python3 ./tools/run_case.py --build
+python3 ./tools/run_case.py --run
+```
+
+Windows側からLinux向け実行環境を生成・転送し、直接通信を使う場合は、Linux側のビルドでONにする。
 既存ResearchRunsのソースや実行ファイルは自動更新されない。
 
 ## 検証状況と残作業

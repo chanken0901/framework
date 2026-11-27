@@ -15,6 +15,7 @@ from prepare_environment import (  # noqa: E402
     EnvironmentError,
     _active_fortran_source,
     _compatible_profile_names,
+    _design_path,
     _global_case_index_path,
     _inspect_dependencies,
     _numbered_case_destination,
@@ -28,6 +29,36 @@ from prepare_environment import (  # noqa: E402
     prepare,
 )
 from yaml_support import load_yaml  # noqa: E402
+
+
+MULTICOMPONENT_DESIGNS = SCRIPT_DIR.parent / "legacy/RunEnvironment"
+
+
+class EnvironmentDesignPathTests(unittest.TestCase):
+    def test_resolves_relocated_templates_from_both_paths(self) -> None:
+        for category, filename in (
+            ("hpc", "environment.hpc.yaml"),
+            ("fluctuating", "environment.nse_fluctuating.cuda.yaml"),
+            ("multicomponent", "environment.nse_multicomponent.parallel.yaml"),
+        ):
+            with self.subTest(filename=filename):
+                current = SCRIPT_DIR.parent / "legacy/RunEnvironment" / filename
+                previous_locations = (
+                    SCRIPT_DIR / filename,
+                    SCRIPT_DIR / "environment_templates" / category / filename,
+                )
+                self.assertTrue(current.is_file())
+                self.assertEqual(_design_path(str(current)), current)
+                with patch.object(Path, "exists", autospec=True,
+                                  side_effect=lambda path: path not in previous_locations and path.is_file()):
+                    for previous in previous_locations:
+                        self.assertEqual(_design_path(str(previous)), current)
+
+    def test_existing_user_design_keeps_its_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            custom = Path(temporary) / "environment.hpc.yaml"
+            custom.touch()
+            self.assertEqual(_design_path(str(custom)), custom.resolve())
 
 
 class NumberedCaseDestinationTests(unittest.TestCase):
@@ -393,7 +424,7 @@ class ModularCaseEnvironmentTests(unittest.TestCase):
             output = Path(temporary) / "nse_multicomponent_case0001"
             args = Namespace(
                 design=str(
-                    SCRIPT_DIR / "environment.nse_multicomponent.viscous.yaml"
+                    MULTICOMPONENT_DESIGNS / "environment.nse_multicomponent.viscous.yaml"
                 ),
                 framework_root=str(framework_root),
                 output=str(output),
@@ -428,7 +459,7 @@ class ModularCaseEnvironmentTests(unittest.TestCase):
             output = Path(temporary) / "nse_multicomponent_reactor_case0001"
             args = Namespace(
                 design=str(
-                    SCRIPT_DIR / "environment.nse_multicomponent.reactor.yaml"
+                    MULTICOMPONENT_DESIGNS / "environment.nse_multicomponent.reactor.yaml"
                 ),
                 framework_root=str(framework_root),
                 output=str(output),
@@ -465,7 +496,7 @@ class ModularCaseEnvironmentTests(unittest.TestCase):
             output = Path(temporary) / "nse_multicomponent_reactive_case0001"
             args = Namespace(
                 design=str(
-                    SCRIPT_DIR / "environment.nse_multicomponent.reactive.yaml"
+                    MULTICOMPONENT_DESIGNS / "environment.nse_multicomponent.reactive.yaml"
                 ),
                 framework_root=str(framework_root),
                 output=str(output),
@@ -501,7 +532,7 @@ class ModularCaseEnvironmentTests(unittest.TestCase):
     def test_stage_eight_generated_environment_contains_pencil_dependencies(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             args = Namespace(
-                design=str(SCRIPT_DIR / "environment.nse_multicomponent.parallel.yaml"),
+                design=str(MULTICOMPONENT_DESIGNS / "environment.nse_multicomponent.parallel.yaml"),
                 framework_root=str(SCRIPT_DIR.parents[1]), output=str(Path(temporary) / "parallel"),
                 model=None, profile=None, case_id=None, overwrite=False, archive=False,
                 archive_format=None, dry_run=False,
@@ -523,7 +554,7 @@ class ModularCaseEnvironmentTests(unittest.TestCase):
             output = Path(temporary) / "nse_multicomponent_stage7_case0001"
             args = Namespace(
                 design=str(
-                    SCRIPT_DIR
+                    MULTICOMPONENT_DESIGNS
                     / "environment.nse_multicomponent.reactive_boundaries.yaml"
                 ),
                 framework_root=str(framework_root),

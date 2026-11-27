@@ -229,13 +229,20 @@ KEEP6/CENTRAL6/SSPRK3、目標散逸0.012、目標速度分散0.04、指数4、�
 エネルギー収支の絶対許容誤差は`1e-10+5e-5*integral(|A*S|+|Q|)dt`。
 係数・熱源照合の相対許容誤差は5e-5・3e-5（絶対1e-10）で、CPUログの表示桁数も考慮する。
 入力、run.log、SLF、temperature_report.jsonは新規の検証出力ディレクトリに保持する。
-既存ディレクトリは上書きしない。実行ファイルのDLL・ランタイムをPATHに設定する。
+既存ディレクトリは上書きしない。実行ファイルは実際のビルド先に合わせる。
+Windowsでは必要なDLL・ランタイムのディレクトリをPATHに含める。
 
 ```powershell
 python SolverLibrary/NSE/tests/check_watanabe_temperature.py --exe build/nse-positivity-cuda/bin/nse_cuda.exe --work-dir build/watanabe-temperature-new
 python -m unittest discover -s SolverLibrary/NSE/tests -p test_watanabe_temperature.py
 ```
 
-Linuxでは`python`を`python3`に、`--exe`をその環境の単一rank実行ファイルへ変更する。
+Linux（bash、単一GPU CUDA版を使用）：
+
+```bash
+python3 SolverLibrary/NSE/tests/check_watanabe_temperature.py --exe build/nse-positivity-cuda/bin/nse_cuda --work-dir build/watanabe-temperature-new
+python3 -m unittest discover -s SolverLibrary/NSE/tests -p test_watanabe_temperature.py
+```
+
 NumPyが必要。検査器の単体試験は欠落出力、異常状態、誤った熱源・係数、外力仕事または
 熱源を落とした全エネルギー履歴が合格しないことを確認する。

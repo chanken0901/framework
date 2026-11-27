@@ -49,10 +49,13 @@ FrameWork/
 
 この節は障害調査や移行設計の参照用です。通常は実行しません。
 
+この履歴に記録した`migrate_to_monorepo.ps1`は移行時のWindows用コマンドです。Linuxで既存のモノレポを利用するコマンドは[現行Git手順](README.md)を参照してください。
+
 ### DryRun
 
 ```powershell
-Set-Location C:\Users\Owner\Documents\Codex\FrameWork\ScriptLibrary\Git
+# FrameWorkのクローン先のルートで実行
+Set-Location -LiteralPath .\ScriptLibrary\Git
 powershell -ExecutionPolicy Bypass -File .\migrate_to_monorepo.ps1
 ```
 

@@ -69,6 +69,7 @@ contains
     real(dp) :: fh_dt_limit
 
     if (nse%fh_enabled) then
+      if(sim%use_fixed_dt.and.nse%viscosity_model=='sutherland') call apply_nse_boundary(q,sim,nse,js,je,ks,ke)
       !$OMP MASKED
       call compute_nse_dt(q,fh_dt_limit,sim,nse,js,je,ks,ke)
       if (dt>fh_dt_limit) error stop 'FH dt exceeds advective/diffusive bound; reduce dt and restart'

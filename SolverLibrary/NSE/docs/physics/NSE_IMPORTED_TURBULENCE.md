@@ -31,13 +31,13 @@ case.yaml自体は書き換えない。`case.resolved`相当のYAMLは設定の�
 PowerShell（パスは実際の元データ・保存済み実行入力へ置換）:
 
 ```powershell
-python ./SolverLibrary/NSE/tools/nse_prepare_imported_turbulence.py ./initial_data/turbulence.slf --source-input C:/path/to/original/input.dat -o ./initial_data/turbulence_with_parameters.slf
+python ./SolverLibrary/NSE/tools/nse_prepare_imported_turbulence.py ./initial_data/turbulence.slf --source-input "./original/input.dat" -o ./initial_data/turbulence_with_parameters.slf
 ```
 
 Linux/bash:
 
 ```bash
-python3 ./SolverLibrary/NSE/tools/nse_prepare_imported_turbulence.py ./initial_data/turbulence.slf --source-input /path/to/original/input.dat -o ./initial_data/turbulence_with_parameters.slf
+python3 ./SolverLibrary/NSE/tools/nse_prepare_imported_turbulence.py ./initial_data/turbulence.slf --source-input "./original/input.dat" -o ./initial_data/turbulence_with_parameters.slf
 ```
 
 その後 `flow.imported_turbulence.file`（restartなら`restart.file`）を新ファイルへ変更し、
@@ -131,35 +131,35 @@ MPI並列数は一致しなくてもよい。
 `nse_case0001`などの番号は実際の元ケースと読込み先ケースへ置き換える。
 
 読込み先環境がまだない場合は、先に設計書をコピーしてCPU用またはCUDA用の
-`parallel`設定へ編集し、実行環境を生成する。設定値は「2.5」「2.6」に示す。
+`parallel`設定へ編集し、実行環境を生成する。設定値は「2.5」「2.6」に示す。各例はFrameWorkのルートから実行する。
 
 ```powershell
-$framework = "$env:USERPROFILE\Documents\Codex\FrameWork"
+$framework = (Get-Location).Path
 $tool = "$framework\ScriptLibrary\RunEnvironment"
 $design = "$env:USERPROFILE\ResearchRuns\Designs\nse_imported_target.yaml"
 
 New-Item -ItemType Directory -Force (Split-Path $design) | Out-Null
-Copy-Item "$tool\environment.nse.yaml" $design
+Copy-Item "$tool\..\legacy\RunEnvironment\environment.nse.yaml" $design
 notepad $design
 
-python "$tool\prepare_environment.py" $design --dry-run
-python "$tool\prepare_environment.py" $design
+python "$tool\prepare_environment.py" $design --framework-root "$framework" --dry-run
+python "$tool\prepare_environment.py" $design --framework-root "$framework"
 ```
 
 Linux（bash）:
 
 ```bash
-framework="$HOME/Research/FrameWork"
+framework="$PWD"
 tool="$framework/ScriptLibrary/RunEnvironment"
 design="$HOME/ResearchRuns/Designs/nse_imported_target.yaml"
 
 mkdir -p "$(dirname "$design")"
-cp "$tool/environment.nse.yaml" "$design"
+cp "$tool/../legacy/RunEnvironment/environment.nse.yaml" "$design"
 ${EDITOR:-vi} "$design"
 
-# source/destination/targetもLinux用へ変更してから実行する
-python3 "$tool/prepare_environment.py" "$design" --dry-run
-python3 "$tool/prepare_environment.py" "$design"
+# destination/targetもLinux用へ変更してから実行する
+python3 "$tool/prepare_environment.py" "$design" --framework-root "$framework" --dry-run
+python3 "$tool/prepare_environment.py" "$design" --framework-root "$framework"
 ```
 
 生成ログに表示された`nse_caseNNNN`を、以下の`$targetRoot`へ指定する。

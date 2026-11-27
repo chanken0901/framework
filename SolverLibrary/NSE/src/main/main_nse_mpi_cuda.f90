@@ -126,6 +126,7 @@ program main_nse_mpi_cuda
     if (sim%dt <= 0.0_dp) exit
 
     if(nse%fh_enabled) then
+      if(sim%use_fixed_dt.and.nse%viscosity_model=='sutherland') call nse_gpu_mpi_exchange(halo,gpu)
       call nse_gpu_compute_dt(gpu,fh_dt_limit)
       call mp_allminr8(fh_dt_limit)
       if(sim%dt>fh_dt_limit) then

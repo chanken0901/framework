@@ -52,7 +52,7 @@ MPI版では全rankの最小時間刻みを使う。全状態をCPUへ戻すの�
 ## 設計書の指定
 
 単一GPU用の完成例は
-`ScriptLibrary/RunEnvironment/environment.nse_multicomponent.cuda.yaml`。
+`ScriptLibrary/legacy/RunEnvironment/environment.nse_multicomponent.cuda.yaml`。
 既存の `case.yaml` と `config/*.yaml` の分離仕様は変わらない。
 
 ```yaml
@@ -105,7 +105,7 @@ FrameWorkのルートで実行する。既存の実行環境を上書きする�
 
 ```powershell
 python .\ScriptLibrary\RunEnvironment\prepare_environment.py `
-  .\ScriptLibrary\RunEnvironment\environment.nse_multicomponent.cuda.yaml
+  .\ScriptLibrary\legacy\RunEnvironment\environment.nse_multicomponent.cuda.yaml --framework-root "$PWD"
 ```
 
 表示された生成先へ移動し、必要ならcase/configを編集して実行する。
@@ -120,12 +120,12 @@ python .\tools\run_case.py --build --run
 
 Linux用の設計書を作るときは、上記完成例をコピーし、`select.target` を
 `linux_gnu_mpi`、`select.destination` を `local_generated` にする。
-トップレベルに生成先と索引のパスを明記する（`YOUR_USER` は実際のユーザー名へ変更）。
+トップレベルに生成先と索引のパスを明記する。以下はホームディレクトリ下に生成する例。
 
 ```yaml
 destination:
-  root: /home/YOUR_USER/ResearchRuns/mc_cuda_case0001
-  case_index: /home/YOUR_USER/ResearchRuns/case_index.csv
+  root: "$HOME/ResearchRuns/mc_cuda_case0001"
+  case_index: "$HOME/ResearchRuns/case_index.csv"
 ```
 
 CUDA、GNU Fortran、MPI、CMake、Ninjaの環境を利用先の手順に従って読み込む。
@@ -136,7 +136,7 @@ FrameWorkルートで、自分の設計書のパスを指定して生成する�
 ```bash
 python3 ./ScriptLibrary/RunEnvironment/prepare_environment.py ./my_cuda_environment.yaml \
   --framework-root "$PWD"
-cd /home/YOUR_USER/ResearchRuns/mc_cuda_case0001
+cd "$HOME/ResearchRuns/mc_cuda_case0001"
 python3 ./tools/run_case.py --prepare
 python3 ./tools/run_case.py --build --run
 ```

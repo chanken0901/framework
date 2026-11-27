@@ -1,16 +1,22 @@
 # 外部実行環境ジェネレーター
 
-新運用は[バージョン2の手順](ENVIRONMENT_V2.md)と
-[設計書のひな型](environment.nse.v2.yaml)を参照する。計算の種類と使用機能を選び、
-数値条件は生成後のcase.yamlで設定する。同じ番号の`--update`と`--replace`に対応する。
-バージョン1も引き続き利用できる。
+各例で`$framework`を設定するときは、各自のFrameWorkのクローン先のルートで実行します。`--framework-root`でそのクローンをコピー元に指定します。
+
+新規の実行環境は、GPEとNSEで共通の[environment.yaml](environment.yaml)を使います。`model.name` に `gpe` または `nse` を指定し、配置先、機械設定、並列方式、計算の種類を同じ設計書に記入します。具体的な数値条件と結果の出力先は生成された `case.yaml` に記入します。
+[共通設計書の使い方](ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。
 
 ケースの編集資料は`cases/<case_id>/docs/README.md`から参照する。
 `case.yaml`と同じ階層に`docs/`が生成され、詳細テンプレート、共通仕様、
 モデル別の設定例が入る。流れ場を変更するときは、typeと必要な設定ブロックを
 一緒に変更する。`docs/`は参照用で、実行時の設定には使われない。
 
-単成分NSEのLandau–Lifshitz揺らぎ拡張は`environment.nse_fluctuating.yaml`を使用する。
+## 既存形式の設計書
+
+カタログを使って作成したv1・v2設計書は引き続き利用できます。
+多成分・反応流NSEや従来のSlurm事例などで使用された旧設計書は、[旧設計書の保存先](../legacy/RunEnvironment/)を参照してください。
+共通設計書の `model.name` では、単成分NSEとGPEを選べます。
+
+旧形式で単成分NSEのLandau–Lifshitz揺らぎ拡張を使う場合は`../legacy/RunEnvironment/environment.nse_fluctuating.yaml`を使用する。
 必要なケースだけ`config/fluctuating_hydrodynamics.yaml`を生成する。
 揺らぎ用ケースは通常NSEテンプレートを継承する。詳細な選択肢は生成環境の
 `cases/<case_id>/docs/case_template.yaml`に配置し、生成する`case.yaml`は使用する機能だけに絞る。
@@ -18,12 +24,12 @@
 詳細は[揺らぎと既存機能の関係](../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照。
 CPU MPI/OpenMPおよびGPU常駐CUDA／MPI＋CUDA・周期／無反射境界・固定／可変dtに対応。
 無反射面の外部雑音なし／輸送熱浴を拡張YAMLで選ぶ。音響散逸の補償雑音は未実装。
-CUDA用設計書は`environment.nse_fluctuating.cuda.yaml`。`parallel.use_mpi: true`でMPI＋CUDAを選択する。
+CUDA用設計書は`../legacy/RunEnvironment/environment.nse_fluctuating.cuda.yaml`。`parallel.use_mpi: true`でMPI＋CUDAを選択する。
 有効時には専用の揺動散逸整合輸送演算子を使う（通常の六次精度粘性ではない）。
 物理量の設定と精度上の制約は[LLNS仕様書](../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照。
 
-Stage 8の多成分MPIペンシル/OpenMP環境は`environment.nse_multicomponent.parallel.yaml`、
-OpenMP単独は`environment.nse_multicomponent.openmp.yaml`を使用する。
+Stage 8の多成分MPIペンシル/OpenMP環境は`../legacy/RunEnvironment/environment.nse_multicomponent.parallel.yaml`、
+OpenMP単独は`../legacy/RunEnvironment/environment.nse_multicomponent.openmp.yaml`を使用する。
 設定とWindows/Linux手順は[多成分並列計算](../../SolverLibrary/NSE/docs/legacy-multicomponent/NSE_MULTICOMPONENT_PARALLEL.md)を参照。
 
 ケース設定の分割形式、従来形式との互換性、`resolved_case.yaml`については
@@ -31,41 +37,41 @@ OpenMP単独は`environment.nse_multicomponent.openmp.yaml`を使用する。
 必要な拡張だけを`config/*.yaml`として生成します。
 
 多成分・反応流拡張のStage 0検証環境には
-`environment.nse_multicomponent.yaml`を使用します。この環境は現行単成分NSEとは
+`../legacy/RunEnvironment/environment.nse_multicomponent.yaml`を使用します。この環境は現行単成分NSEとは
 別モデル`nse_multicomponent`を生成し、まだ流体時間発展を行いません。
 
 Stage 1の周期パッシブスカラー移流には
-`environment.nse_multicomponent.passive_scalar.yaml`を使用します。一定速度場、
+`../legacy/RunEnvironment/environment.nse_multicomponent.passive_scalar.yaml`を使用します。一定速度場、
 一次風上法、SSPRK3で部分密度を保存形式により移流し、最終場をCSV出力します。
 Stage 1はCPU逐次専用で、運動量・全エネルギーは更新しません。
 
 Stage 2の非反応・非粘性多成分Euler計算には
-`environment.nse_multicomponent.inviscid.yaml`を使用します。全species部分密度、
+`../legacy/RunEnvironment/environment.nse_multicomponent.inviscid.yaml`を使用します。全species部分密度、
 運動量、全エネルギーをRusanov流束とSSPRK3で連成更新します。物理拡散、粘性、
 熱伝導、化学反応はまだ含みません。
 
 Stage 3の温度・組成依存熱力学には
-`environment.nse_multicomponent.thermally_perfect.yaml`を使用します。化学種ごとの
+`../legacy/RunEnvironment/environment.nse_multicomponent.thermally_perfect.yaml`を使用します。化学種ごとの
 分子量とNASA-7係数から温度、圧力、比熱比、音速を計算し、最終CSVへ温度`T`も
 出力します。物性値と流れ場は整合するSI単位で指定してください。Stage 3もCPU逐次、
 非粘性、周期境界、非反応です。
 
 Stage 4の混合平均輸送には
-`environment.nse_multicomponent.viscous.yaml`を使用します。設計書から
+`../legacy/RunEnvironment/environment.nse_multicomponent.viscous.yaml`を使用します。設計書から
 `case_templates/nse_multicomponent_viscous.yaml`を展開し、一定のspecies拡散係数、
 基準粘性係数、Prandtl数と周期species波を設定します。生成される
 `cpu_serial_viscous`環境はCPU逐次で、拡散・粘性・熱伝導を含む非反応
 多成分Navier--Stokes計算をビルド・試験できます。
 
 Stage 5の0次元有限反応速度化学には
-`environment.nse_multicomponent.reactor.yaml`を使用します。設計書から反応器の
+`../legacy/RunEnvironment/environment.nse_multicomponent.reactor.yaml`を使用します。設計書から反応器の
 `case.yaml`と、多成分・NASA-7熱力学・一段Arrhenius反応の3つの拡張YAMLを生成します。
 `cpu_serial_reactor`環境は断熱・定容の均質反応器をSSPRK3で積分し、時刻、温度、
 圧力、全species質量分率をCSVへ出力します。Stage 5はCPU逐次の化学反応単体検証で、
 流体輸送を行いません。
 
 Stage 6の反応性多成分Navier--Stokes計算には
-`environment.nse_multicomponent.reactive.yaml`を使用します。設計書から周期species波の
+`../legacy/RunEnvironment/environment.nse_multicomponent.reactive.yaml`を使用します。設計書から周期species波の
 `case.yaml`と、多成分・NASA-7熱力学・混合平均輸送・一段Arrhenius反応の4つの拡張YAMLを
 生成します。`cpu_serial_reactive`環境は、Stage 4の対流・species拡散・Newton粘性・
 Fourier熱伝導とStage 5の化学反応をStrang分割で結合します。全体時間刻みは対流・拡散・
@@ -73,7 +79,7 @@ Fourier熱伝導とStage 5の化学反応をStrang分割で結合します。全
 直交等間隔格子、全方向周期境界、一次Rusanov流束に限定しています。
 
 Stage 7の反応衝撃波管と面別物理境界には
-`environment.nse_multicomponent.reactive_boundaries.yaml`を使用します。設計書から
+`../legacy/RunEnvironment/environment.nse_multicomponent.reactive_boundaries.yaml`を使用します。設計書から
 `case_templates/nse_multicomponent_reactive_shock_tube.yaml`を展開し、x方向の二状態反応流、
 6面別の`periodic`／`reflective`／`dirichlet`／`non_reflecting`、境界参照状態、
 途中スナップショットと積分履歴を設定します。solver profileは
@@ -110,42 +116,37 @@ numerics:
 生成後のビルド設計書で`NSE_ENABLE_CUDA_AWARE_MPI: true`を追加し、実行時に
 `NSE_CUDA_MPI_TRANSPORT=device`を指定する。CUDA対応Open MPIが必要で、MS-MPIでは従来のstaged経路を使用する。
 
-NSEのCPU/MPI版、単一GPU版、MPI＋CUDA版は、いずれも`environment.nse.yaml`を設計書の
-ひな型にします。`select.model`は物理モデルの`nse`だけを指定し、
-`parallel`でMPI、OpenMP、CUDAの使用可否を指定します。solver profileは
-この組合せと`case.yaml`が要求するFFT機能から自動選択され、
-`select.execution`ではDebug/Releaseだけを選びます。
+新規のNSE実行環境は、CPU/MPI版、単一GPU版、MPI＋CUDA版とも [共通設計書](environment.yaml)をコピーして作ります。`model.name` に `nse` を指定し、`parallel` でMPI、OpenMP、CUDAを選びます。CUDAを使用する機材のパスは `target.machine.libraries` に記入します。[共通設計書の手順](ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。
 
 ```powershell
-$tool = "C:\Users\Owner\Documents\Codex\FrameWork\ScriptLibrary\RunEnvironment"
+$framework = (Get-Location).Path
+$tool = "$framework\ScriptLibrary\RunEnvironment"
 $designs = "$env:USERPROFILE\ResearchRuns\Designs"
-$design = "$designs\nse_cuda.yaml"
+$design = "$designs\environment.yaml"
 
 New-Item -ItemType Directory -Force $designs | Out-Null
-Copy-Item "$tool\environment.nse.yaml" $design
+Copy-Item "$tool\environment.yaml" $design -Confirm
 ```
 
-Linux（bash）:
+Linux（bash）
 
 ```bash
-tool="$HOME/Research/FrameWork/ScriptLibrary/RunEnvironment"
-designs="$HOME/ResearchRuns/Designs"
-design="$designs/nse_cuda.yaml"
+framework="$(pwd -P)"
+tool="$framework/ScriptLibrary/RunEnvironment"
+designs="/mnt/research-share/ResearchRuns/Designs"
+design="$designs/environment.yaml"
 
 mkdir -p "$designs"
-cp "$tool/environment.nse.yaml" "$design"
+cp -i "$tool/environment.yaml" "$design"
 ```
-
-Linuxでは、下記のmodel／parallel設定に加えて`select.source`、
-`select.destination`、`select.target`をそれぞれLinux用へ変更します。具体例は
-[`../../docs/WINDOWS_LINUX_COMMANDS.md`](../../docs/WINDOWS_LINUX_COMMANDS.md)の第6章を参照してください。
 
 コピーした設計書を次のように変更します。
 
 ```yaml
-select:
-  model: nse
-  execution: release
+model:
+  name: nse
+execution:
+  configuration: Release
 
 parallel:
   use_mpi: false
@@ -156,9 +157,10 @@ parallel:
 CPU MPI + OpenMP版では次を選択します。
 
 ```yaml
-select:
-  model: nse
-  execution: release
+model:
+  name: nse
+execution:
+  configuration: Release
 
 parallel:
   use_mpi: true
@@ -169,9 +171,10 @@ parallel:
 MPI＋CUDAマルチGPU版では次を選択します。
 
 ```yaml
-select:
-  model: nse
-  execution: release
+model:
+  name: nse
+execution:
+  configuration: Release
 
 parallel:
   use_mpi: true
@@ -187,8 +190,8 @@ Petersen–Livescu forcingはLinux用`cuda_mpi_cufftmp`を使用します。
 実行環境生成後は、GPEおよびNSE CPU版と同じコマンドを使います。
 
 ```powershell
-python "$tool\prepare_environment.py" $design --dry-run
-python "$tool\prepare_environment.py" $design
+python "$tool\prepare_environment.py" --framework-root "$framework" $design --dry-run
+python "$tool\prepare_environment.py" --framework-root "$framework" $design
 
 # 生成ログに表示されたnse_caseNNNNへ移動する
 python .\tools\run_case.py --prepare
@@ -200,8 +203,8 @@ python .\tools\run_case.py --run
 Linux（bash）:
 
 ```bash
-python3 "$tool/prepare_environment.py" "$design" --dry-run
-python3 "$tool/prepare_environment.py" "$design"
+python3 "$tool/prepare_environment.py" --framework-root "$framework" "$design" --dry-run
+python3 "$tool/prepare_environment.py" --framework-root "$framework" "$design"
 
 # 生成ログに表示されたnse_caseNNNNへ移動する
 cd "$HOME/ResearchRuns/nse_caseNNNN"
@@ -234,88 +237,10 @@ numerics:
 
 ## GPEとNSEを同じ手順で実行する
 
-モデル別の標準設計書は次の2ファイルです。
-
-| モデル | 標準設計書 | 生成先の名前 |
-|---|---|---|
-| GPE | `environment.gpe.yaml` | `gpe_caseNNNN` |
-| NSE | `environment.nse.yaml` | `nse_caseNNNN` |
-
-どちらも実行環境を生成した後は、同じ`tools/run_case.py`を使用します。
-
-### GPE
-
-```powershell
-$framework = "C:\Users\Owner\Documents\Codex\FrameWork"
-$tool = "$framework\ScriptLibrary\RunEnvironment"
-$designs = "$env:USERPROFILE\ResearchRuns\Designs"
-
-New-Item -ItemType Directory -Force $designs | Out-Null
-Copy-Item "$tool\environment.gpe.yaml" "$designs\gpe_qtgv.yaml"
-python "$tool\prepare_environment.py" "$designs\gpe_qtgv.yaml"
-```
-
-Linux（bash）:
-
-```bash
-framework="$HOME/Research/FrameWork"
-tool="$framework/ScriptLibrary/RunEnvironment"
-designs="$HOME/ResearchRuns/Designs"
-
-mkdir -p "$designs"
-cp "$tool/environment.gpe.yaml" "$designs/gpe_qtgv.yaml"
-# コピー後、source/destination/targetをLinux用へ変更する
-python3 "$tool/prepare_environment.py" "$designs/gpe_qtgv.yaml"
-```
-
-### NSE
-
-```powershell
-$framework = "C:\Users\Owner\Documents\Codex\FrameWork"
-$tool = "$framework\ScriptLibrary\RunEnvironment"
-$designs = "$env:USERPROFILE\ResearchRuns\Designs"
-
-New-Item -ItemType Directory -Force $designs | Out-Null
-Copy-Item "$tool\environment.nse.yaml" "$designs\nse_tgv.yaml"
-
-python "$tool\prepare_environment.py" "$designs\nse_tgv.yaml"
-
-# 生成ログに表示された自動採番後のディレクトリへ移動する
-Set-Location "$env:USERPROFILE\ResearchRuns\nse_caseNNNN"
-
-python .\tools\run_case.py --prepare
-python .\tools\run_case.py --validate-only
-python .\tools\run_case.py --build
-python .\tools\run_case.py --run
-```
-
-Linux（bash）:
-
-```bash
-framework="$HOME/Research/FrameWork"
-tool="$framework/ScriptLibrary/RunEnvironment"
-designs="$HOME/ResearchRuns/Designs"
-
-mkdir -p "$designs"
-cp "$tool/environment.nse.yaml" "$designs/nse_tgv.yaml"
-# コピー後、source/destination/targetをLinux用へ変更する
-python3 "$tool/prepare_environment.py" "$designs/nse_tgv.yaml"
-
-# 生成ログに表示された自動採番後のディレクトリへ移動する
-cd "$HOME/ResearchRuns/nse_caseNNNN"
-python3 ./tools/run_case.py --prepare
-python3 ./tools/run_case.py --validate-only
-python3 ./tools/run_case.py --build
-python3 ./tools/run_case.py --run
-```
-
-計算条件は`cases\caseNNNN\case.yaml`を編集します。編集後の`input.dat`は
-`--prepare`、`--validate-only`、`--build`、`--run`のいずれでも必要に応じて
-自動再生成されます。結果は`cases\caseNNNN\output`へ出力されます。
-現在のNSE MPI分割は2プロセス以上を必要とします。MPI＋CUDA版ではさらに
-各y/z局所ブロックが`nghost`セル以上になる格子数とrank数を選びます。
-`solver.mpi_processes`と`solver.omp_threads`は実行時設定であり、実行環境を
-作り直さずに変更できます。
+[共通設計書の使い方](ENVIRONMENT_V2.md#新規作成とケース編集)に従って、`model.name` を選び、実行環境を生成します。
+自動採番を有効にすると、モデルに応じて `gpe_caseNNNN` または `nse_caseNNNN` ができます。
+生成されたケースの `case.yaml` を編集し、どちらも実行環境ルートで `tools/run_case.py` を使って検証・ビルド・実行します。
+MPIプロセス数とOpenMPスレッド数は、生成された `case.yaml` の `solver` に設定します。
 
 ## ParaView可視化
 
@@ -330,12 +255,25 @@ Test-Path .\environment.lock.json
 python .\tools\postprocess_case.py --version
 ```
 
+Linux（bash）
+
+```bash
+ls -l ./environment.lock.json
+python3 ./tools/postprocess_case.py --version
+```
+
 `True`と`postprocess_case.py 2.0.0`以上が表示されれば、作業場所と版は正しい状態です。
 次に、実行される子コマンドだけを表示する場合は`--dry-run`を使用します。この段階では
 SLFを読み込まず、VTI/PVDも生成しません。
 
 ```powershell
 python .\tools\postprocess_case.py --dry-run
+```
+
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py --dry-run
 ```
 
 入力ファイル、`meta.json`、選択時刻、変数、格子数を検査し、まだ変換しない場合は
@@ -345,11 +283,23 @@ python .\tools\postprocess_case.py --dry-run
 python .\tools\postprocess_case.py --inspect-only --steps latest
 ```
 
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py --inspect-only --steps latest
+```
+
 既定の変換は、最新の完全な時刻だけを空間方向に2点おきで処理します。最初の
 可視化確認向けです。
 
 ```powershell
 python .\tools\postprocess_case.py
+```
+
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py
 ```
 
 全解像度の0、500、1000ステップだけを変換する例です。NSEでは次のようにします。
@@ -358,6 +308,15 @@ python .\tools\postprocess_case.py
 python .\tools\postprocess_case.py `
   --steps 0,500,1000 `
   --stride 1 `
+  --fields rho,u,v,w,p
+```
+
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py \
+  --steps 0,500,1000 \
+  --stride 1 \
   --fields rho,u,v,w,p
 ```
 
@@ -379,6 +338,12 @@ FrameWorkから実行環境を再生成してください。詳細はFrameWork�
 
 ```powershell
 python .\tools\postprocess_case.py --task statistics
+```
+
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py --task statistics
 ```
 
 結果は`cases\caseNNNN\statistics\turbulence_statistics.csv`へ時系列で出力され、
@@ -407,12 +372,18 @@ ParaView変換・乱流統計・FFTの3処理を続けて実行する場合は�
 python .\tools\postprocess_case.py --task all
 ```
 
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py --task all
+```
+
 `--steps 0,500,1000`や`--steps 0:1000:100`を付けると、統計処理する時刻を
 限定できます。統計計算ではFFTを行うため空間間引きは使用せず、SLFの全格子を
 処理します。
 
 ローカルFrameWorkは`SolverLibrary`と`ScriptLibrary`の編集元です。計算時は
-モデル別の`environment.<model>.yaml`に従って、必要なソースとスクリプトだけをワークステーションの
+共通の `environment.yaml` に従って、必要なソースとスクリプトだけをワークステーションの
 ローカルSSD、またはスパコンのscratchへコピーします。NASは同期ミラーとして扱い、
 直接編集、ビルド、実行には使いません。
 
@@ -428,7 +399,7 @@ python .\tools\postprocess_case.py --task all
 8. 搬送元、SHA-256、Gitコミットを`provenance.json`へ記録する。
 9. ローカルコピーだけを使ってビルド・実行する。
 
-## 設計書の選択肢
+## 旧形式の設計書と選択肢カタログ
 
 `source`、`destination`、`model`、`target`、`case`、`execution`、
 `scheduler`、`archive`は、`environment_options.yaml`に登録されたIDで
@@ -436,8 +407,15 @@ python .\tools\postprocess_case.py --task all
 [`ENVIRONMENT_OPTIONS.md`](ENVIRONMENT_OPTIONS.md)にまとめています。
 
 ```powershell
-python .\prepare_environment.py .\environment.gpe.yaml --list-options
-python .\prepare_environment.py .\environment.nse.yaml --list-options model
+python .\prepare_environment.py .\environment.yaml --list-options
+python .\prepare_environment.py .\environment.yaml --list-options model
+```
+
+Linux（bash）
+
+```bash
+python3 ./prepare_environment.py ./environment.yaml --list-options
+python3 ./prepare_environment.py ./environment.yaml --list-options model
 ```
 
 設計書では次のように選びます。
@@ -464,36 +442,10 @@ parallel:
 
 ## ワークステーション
 
-ローカルFrameWork上の[`environment.gpe.yaml`](environment.gpe.yaml)と
-[`environment.nse.yaml`](environment.nse.yaml)をモデル別テンプレートとして保ち、
-計算機側へコピーした設計書の`select.source`と`select.destination`を選びます。
-通常のWindows運用では`select.source: local_framework`を使います。NASは同期ミラーとして
-扱い、直接編集やビルドには使いません。候補にないパスは`source.framework_root`
-または`destination.root`で上書きできます。
+[共通設計書](environment.yaml)をコピーし、`source.framework_root`、`destination.root`、`destination.case_index` に実際のパスを記入します。作業手順は[環境設計書の手順](ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。
 
-```powershell
-$framework = "C:\Users\Owner\Documents\Codex\FrameWork"
-$tool = "$framework\ScriptLibrary\RunEnvironment"
-$designs = "$env:USERPROFILE\ResearchRuns\Designs"
-New-Item -ItemType Directory -Force $designs | Out-Null
-Copy-Item "$tool\environment.gpe.yaml" "$designs\gpe_case0001.yaml"
-
-python "$tool\prepare_environment.py" `
-  "$designs\gpe_case0001.yaml" --dry-run
-python "$tool\prepare_environment.py" `
-  "$designs\gpe_case0001.yaml"
-```
-
-`windows_research_runs`は`${USERPROFILE}/ResearchRuns`を親ディレクトリとして、
-既存の実行環境とアーカイブを調べ、`gpe_case0001`、`gpe_case0002`のように
-最初の空き番号を自動採番します。生成環境内の`case.id`も同じ番号になります。
-NSEは`nse_case0001`から始まり、モデルごとに独立して採番されます。
-
-すべてのモデルとcaseの共通台帳は、次の1ファイルです。
-
-```text
-C:\Users\Owner\ResearchRuns\case_index.csv
-```
+`destination.auto_case_number: true` では、既存の実行環境とアーカイブを調べてモデルごとに最初の空き番号を割り当てます。
+新規の実行環境の登録先は、設計書の `destination.case_index` で指定する共通台帳です。
 
 各実行環境の`cases`には個別の`case_index.csv`を置きません。共通台帳は
 新規作成時は固定の概要列を持ちます。詳細条件は[比較CSV](CASE_INDEX.md)として
@@ -520,11 +472,33 @@ python .\tools\run_case.py --build
 python .\tools\run_case.py --run
 ```
 
+Linux（bash）
+
+```bash
+# case.yamlからinput.nml/input.datを明示的に再生成
+python3 ./tools/run_case.py --prepare
+
+# case.yamlの方が新しい場合は、以下のコマンドでも実行前に自動再生成
+python3 ./tools/run_case.py --validate-only
+
+# CMake構成とビルドだけを実行
+python3 ./tools/run_case.py --build
+
+# 既存の実行ファイルを使って計算だけを実行
+python3 ./tools/run_case.py --run
+```
+
 `--run`は`case.yaml`の`solver.mpi_processes`と`solver.omp_threads`を読みます。
 一度だけ別の数で実行する場合は、次のようにコマンドラインで上書きできます。
 
 ```powershell
 python .\tools\run_case.py --run --processes 8 --omp-threads 2
+```
+
+Linux（bash）
+
+```bash
+python3 ./tools/run_case.py --run --processes 8 --omp-threads 2
 ```
 
 `--run`はCMakeキャッシュ生成、Visual Studio初期化、configure、buildを行いません。
@@ -548,6 +522,14 @@ Windowsで`case_index.csv`をExcelやエディタが開いていて置換でき�
 ```powershell
 python "$tool\global_case_index.py" `
   --root "$env:USERPROFILE\ResearchRuns" `
+  --rebuild
+```
+
+Linux（bash）
+
+```bash
+python3 "$tool/global_case_index.py" \
+  --root "$HOME/ResearchRuns" \
   --rebuild
 ```
 
@@ -652,6 +634,15 @@ python .\SolverLibrary\NSE\tools\nse_prepare_imported_turbulence.py `
   --output .\cases\caseNNNN\initial_data\turbulence.slf
 ```
 
+Linux（bash）
+
+```bash
+python3 ./SolverLibrary/NSE/tools/nse_prepare_imported_turbulence.py \
+  ./previous_case/output \
+  --step latest \
+  --output ./cases/caseNNNN/initial_data/turbulence.slf
+```
+
 `case.yaml`では次のように指定します。
 
 ```yaml
@@ -734,31 +725,7 @@ CUDA併用で選ぶと`cuda_mpi_cufftmp_pencil`が自動選択されます。
 
 ## スパコン
 
-[`environment.hpc.yaml`](environment.hpc.yaml)をローカルの設計書置場へコピーし、
-ワークステーションで持ち運び用アーカイブを作ります。
-
-```powershell
-python "$tool\prepare_environment.py" "$designs\gpe_hpc.yaml" `
-  --dry-run
-
-python "$tool\prepare_environment.py" "$designs\gpe_hpc.yaml" `
-  --archive --archive-format gztar
-```
-
-`windows_research_runs`が空いている`gpe_caseNNNN`を自動採番します。
-生成された`tar.gz`だけをスパコンへ転送してscratchで展開します。スパコンの
-コンパイラ、MPI、FFTW、CUDA、cuFFTMpの場所は、転送前または展開後に
-`config/machine.yaml`へ記述します。
-
-```bash
-mkdir -p "$SCRATCH/gpe_case0001"
-tar -xzf gpe_case0001.tar.gz -C "$SCRATCH/gpe_case0001" --strip-components=1
-cd "$SCRATCH/gpe_case0001"
-python3 tools/run_case.py --prepare
-python3 tools/run_case.py --validate-only
-python3 tools/run_case.py --build
-sbatch --nodes=1 --ntasks-per-node=8 --cpus-per-task=2 submit.slurm
-```
+[共通設計書](environment.yaml)にスパコン用の `target.machine` と `scheduler`、転送用の `archive` を記入します。アーカイブの生成と転送は[外部実行環境の手順書 第13章](../../docs/guides/外部実行環境_生成・ビルド・実行手順書.md#13-スパコンでの実行)を参照してください。展開した環境の `cases/<case_id>/case.yaml` で計算条件を入力してから、入力生成・ビルド・ジョブ投入を行います。
 
 ビルドは利用機関が許可するログインノード、ビルドノード、またはインタラクティブジョブで
 1回実行します。標準の`submit.slurm`は`python3 tools/run_case.py --run`だけを実行し、
@@ -773,10 +740,21 @@ Slurmジョブごとの再ビルドを避けます。MPIプロセス数は`SLURM
 `--overwrite`は`--replace`の互換名です。どちらも旧環境を削除しません。
 
 ```powershell
-$tool = "C:/Users/Owner/Documents/Codex/FrameWork/ScriptLibrary/RunEnvironment"
-$design = "$env:USERPROFILE/ResearchRuns/Designs/nse.yaml"
-python "$tool/prepare_environment.py" $design --update --case-id case0015 --dry-run
-python "$tool/prepare_environment.py" $design --update --case-id case0015
+$framework = (Get-Location).Path
+$tool = "$framework/ScriptLibrary/RunEnvironment"
+$design = "$env:USERPROFILE/ResearchRuns/Designs/environment.yaml"
+python "$tool/prepare_environment.py" --framework-root "$framework" $design --update --case-id case0015 --dry-run
+python "$tool/prepare_environment.py" --framework-root "$framework" $design --update --case-id case0015
+```
+
+Linux（bash）
+
+```bash
+framework="$(pwd -P)"
+tool="$framework/ScriptLibrary/RunEnvironment"
+design="/mnt/research-share/ResearchRuns/Designs/environment.yaml"
+python3 "$tool/prepare_environment.py" --framework-root "$framework" "$design" --update --case-id case0015 --dry-run
+python3 "$tool/prepare_environment.py" --framework-root "$framework" "$design" --update --case-id case0015
 ```
 
 実行前に計算・編集を終了してください。新環境を一時領域で生成してから旧環境を
@@ -800,8 +778,8 @@ YAML例、衝撃波前後状態の定義、配置制約、実行手順は
 境界条件、実行手順は
 [`NSE_SHOCK_TUBE_TURBULENCE_INTERACTION.md`](../../SolverLibrary/NSE/docs/physics/NSE_SHOCK_TUBE_TURBULENCE_INTERACTION.md)
 を参照してください。
-Stage 9の平面ノズルは `environment.nse_multicomponent.nozzle.yaml` を使用します。
-Stage 10のGPU常駐反応流は `environment.nse_multicomponent.cuda.yaml` を使用します。
+Stage 9の平面ノズルは `../legacy/RunEnvironment/environment.nse_multicomponent.nozzle.yaml` を使用します。
+Stage 10のGPU常駐反応流は `../legacy/RunEnvironment/environment.nse_multicomponent.cuda.yaml` を使用します。
 単一GPU／MPIペンシルの指定とWindows/Linux手順は
 [CUDA手順書](../../SolverLibrary/NSE/docs/legacy-multicomponent/NSE_MULTICOMPONENT_CUDA.md) を参照してください。
 形状は `config/geometry.yaml` に分離されます。

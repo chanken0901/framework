@@ -78,8 +78,8 @@ Linux bash（同じ指定）：
 python3 tools/analyze_shock_turbulence.py --input-dir cases/case0038/output --direction 1 --search 2 28 --upstream 1 4 --downstream 1 4 --steps 500:1000 --output-dir cases/case0038/shock_analysis_v6
 ```
 
-別の保存場所を読む場合は、例えば`--input-dir "D:\計算結果\output"`（Windows）や
-`--input-dir /data/nse_case0038/output`（Linux）に置き換える。
+別の保存場所を読む場合は、`--input-dir`に実際の保存先を指定する。例えばホームディレクトリ下なら
+`--input-dir "$HOME/ResearchRuns/nse_case0038/cases/case0038/output"`と指定できる（PowerShell・bash共通）。
 `meta.json`が入力ディレクトリ以外にある場合は`--meta "対応するmeta.jsonのパス"`を追加する。
 入力先だけを変えてもcase.yamlの参照先やgammaは変わらないため、異なるケースを解析するときは
 `--case-directory cases/<対象ケース>`または必要に応じて`--gamma`も指定する。

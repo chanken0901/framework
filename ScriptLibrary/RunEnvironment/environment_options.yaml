@@ -41,8 +41,8 @@ options:
         case_number_width: 4
         case_number_start: 1
     local_generated:
-      label: 設計書と同じ場所のgenerated
-      description: 設計書が置かれたフォルダのgenerated以下へ生成する。
+      label: 実行環境の保存先を個別指定
+      description: destination.rootで保存先を指定できます。省略時は設計書の隣のgenerated以下に生成します。
       values:
         root: generated/gpe_case0001
         case_index: generated/case_index.csv
@@ -78,8 +78,8 @@ options:
         type: workstation
         machine_profile: ScriptLibrary/BuildSolver/machine_profiles/windows_gnu_msmpi.yaml
     linux_gnu_mpi:
-      label: Linux GNU MPI
-      description: システムMPIを使うLinuxワークステーションまたは対話ノード。
+      label: Linux（gfortran・システムMPI）
+      description: Linuxワークステーションや対話ノードでgfortranとシステムMPIを使います。Linux用のビルド設定を選びます。
       values:
         type: workstation
         machine_profile: ScriptLibrary/BuildSolver/machine_profiles/linux_gnu_mpi.yaml

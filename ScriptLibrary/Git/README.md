@@ -13,23 +13,15 @@
 
 FrameWorkルートへ移動します。
 
-```powershell
-Set-Location C:\Research\FrameWork
-git rev-parse --show-toplevel
-git status
-```
-
-Linux（bash）:
-
-```bash
-cd "$HOME/Research/FrameWork"
+```console
+# FrameWorkのクローン先のルートで実行
 git rev-parse --show-toplevel
 git status
 ```
 
 作業開始時:
 
-```powershell
+```console
 git switch main
 git pull --ff-only origin main
 git switch -c feature/github-id-topic
@@ -47,7 +39,7 @@ $branch = git branch --show-current
 git push -u origin $branch
 ```
 
-Linux（bash）:
+Linux（bash）
 
 ```bash
 git status --short

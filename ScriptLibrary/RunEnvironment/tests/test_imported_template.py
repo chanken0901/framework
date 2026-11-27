@@ -17,7 +17,7 @@ from yaml_support import load_yaml
 class ImportedTemplateTests(unittest.TestCase):
     def test_generated_template_can_switch_modes(self):
         with tempfile.TemporaryDirectory() as temporary:
-            args = Namespace(design=str(SCRIPT_DIR / "environment.nse.yaml"),
+            args = Namespace(design=str(SCRIPT_DIR.parent / "legacy/RunEnvironment/environment.nse.yaml"),
                 framework_root=str(SCRIPT_DIR.parents[1]), output=str(Path(temporary) / "case"),
                 model=None, profile=None, case_id=None, overwrite=False, archive=False,
                 archive_format=None, dry_run=False)

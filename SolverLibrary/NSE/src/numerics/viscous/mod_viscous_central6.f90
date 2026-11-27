@@ -313,7 +313,7 @@ contains
     real(dp), intent(in) :: q(1-sim%nghost:, js-sim%nghost:, &
       ks-sim%nghost:, :)
     real(dp), intent(out) :: dt_limit
-    integer :: i, j, k, d, r, p(3)
+    integer :: i, j, k, d, r, p(3), low_face, cell(3), first_offset, last_offset
     real(dp) :: minimum_density, maximum_diffusivity, inverse_spacing_square
     real(dp) :: rho, temperature, spectral_radius, neighbor_rho, maximum_mu
 
@@ -322,6 +322,11 @@ contains
 
     minimum_density = huge(1.0_dp)
     maximum_diffusivity=0
+    first_offset=-3;last_offset=3
+    if(nse%fh_enabled) then
+      ! FH divergence uses the local and previous flux anchors only.
+      first_offset=-1;last_offset=-1
+    end if
     do k = ks, ke
       do j = js, je
         do i = 1, sim%nx
@@ -333,9 +338,19 @@ contains
           if(nse%viscosity_model=='sutherland') then
             ! Face/stress fluxes sample neighbor coefficients. Bound these with
             ! the CENTER density, including hot boundary/partition halo values.
+            cell=[i,j,k]
             do d=1,3
-              do r=-3,3
-                p=[i,j,k];p(d)=p(d)+r
+              low_face=2*d-1
+              if(nse%fh_enabled.and.cell(d)==1.and.nse%boundary_face_type(low_face)/='periodic') then
+                ! A low reservoir flux uses its reference temperature rather than the ghost state.
+                if(nse%fh_boundary_model(low_face)==1) then
+                  temperature=nse%boundary_reference_p(low_face)/nse%boundary_reference_rho(low_face)
+                  maximum_mu=max(maximum_mu,nse_dynamic_viscosity(nse,temperature))
+                end if
+                cycle
+              end if
+              do r=first_offset,last_offset
+                p=cell;p(d)=p(d)+r
                 neighbor_rho=max(q(p(1),p(2),p(3),1),nse%small_rho)
                 temperature=max((nse%gamma-1)*(q(p(1),p(2),p(3),5)- &
                   .5_dp*sum(q(p(1),p(2),p(3),2:4)**2)/neighbor_rho),nse%small_p)/neighbor_rho

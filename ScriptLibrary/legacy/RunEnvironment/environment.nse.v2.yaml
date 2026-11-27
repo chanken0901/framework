@@ -1,0 +1,40 @@
+# Version 2: choose the calculation here; edit numerical conditions in case.yaml.
+schema_version: 2
+environment_id: nse_scenario_workstation
+option_catalogs: []
+
+# 選択肢のIDを指定する。共有フォルダのパスは最上位の destination.root に書く。
+# LinuxでCPU＋MPIを使う設定と採番方法は ENVIRONMENT_V2.md を参照。
+select:
+  source: local_framework       # コピー元を選ぶID。--framework-root でパスを指定可能
+  destination: windows_research_runs  # 実行環境の保存先の初期設定を選ぶID
+  model: nse
+  target: windows_gnu_msmpi    # ビルド・実行環境。Linux＋MPIでは linux_gnu_mpi
+  execution: release
+  scheduler: disabled
+  archive: none
+
+# Linuxの共有フォルダに採番して生成する場合は、select.destination を local_generated にし、
+# 実際のパスを使って最上位に次のブロックを追加する。
+# destination:
+#   root: "/mnt/research-share/ResearchRuns"
+#   case_index: "/mnt/research-share/ResearchRuns/case_index.csv"
+#   auto_case_number: true
+
+parallel:
+  use_mpi: false
+  use_openmp: false
+  use_cuda: true
+
+simulation:
+  scenario: shock_tube_turbulence_interaction
+  grid: uniform
+  viscosity: sutherland
+  convection: hybrid_keep6_weno5z
+  forcing: none
+  fluctuating_hydrodynamics: false
+
+case:
+  label: shock_tube_turbulence
+  description: Finite-driver shock tube interacting with imported turbulence
+  project_name: NSEResearch

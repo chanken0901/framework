@@ -110,6 +110,14 @@
           "required": [
             "simulation"
           ]
+        },
+        { "required": ["models"] },
+        {
+          "required": ["schema_version", "model"],
+          "properties": {
+            "schema_version": { "const": 2 },
+            "model": { "required": ["name"], "properties": { "name": { "const": "gpe" } } }
+          }
         }
       ]
     },
@@ -143,8 +151,15 @@
         }
       },
       "then": {
-        "required": [
-          "simulation"
+        "anyOf": [
+          { "required": ["simulation"] },
+          { "required": ["models"] },
+          {
+            "required": ["model"],
+            "properties": {
+              "model": { "required": ["name"], "properties": { "name": { "const": "gpe" } } }
+            }
+          }
         ],
         "properties": {
           "select": {
@@ -161,7 +176,8 @@
                 "label",
                 "description",
                 "project_name",
-                "data_root"
+                "data_root",
+                "settings"
               ]
             }
           }
@@ -351,8 +367,17 @@
         "machine_profile": {
           "type": "string",
           "minLength": 1
+        },
+        "machine": {
+          "type": "object",
+          "required": ["schema_version", "compiler"],
+          "properties": {
+            "schema_version": { "const": 1 },
+            "compiler": { "type": "object" }
+          }
         }
-      }
+      },
+      "not": { "required": ["machine_profile", "machine"] }
     },
     "case": {
       "type": "object",
@@ -400,6 +425,12 @@
         },
         "data_root": {
           "type": "string"
+        },
+        "settings": {
+          "type": "object",
+          "propertyNames": {
+            "not": { "enum": ["case_id", "schema_version", "extensions"] }
+          }
         }
       }
     },
@@ -451,6 +482,18 @@
     "archive": {
       "type": "object"
     },
+    "models": {
+      "type": "object",
+      "propertyNames": { "enum": ["nse", "gpe"] },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "simulation": { "$ref": "#/properties/simulation" },
+          "case": { "$ref": "#/properties/case" }
+        },
+        "additionalProperties": false
+      }
+    },
     "simulation": {
       "type": "object",
       "required": [
@@ -464,7 +507,8 @@
             "uniform_flow",
             "imported_turbulence",
             "shock_turbulence_interaction",
-            "shock_tube_turbulence_interaction"
+            "shock_tube_turbulence_interaction",
+            "quantum_taylor_green"
           ]
         },
         "grid": {

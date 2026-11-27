@@ -4,8 +4,8 @@
 
 更新日: 2026-09-10
 
-単成分Landau–Lifshitz計算には`environment.nse_fluctuating.yaml`を使用する。
-CUDA版は`environment.nse_fluctuating.cuda.yaml`を使い、`parallel.use_mpi`で単一GPU／MPI＋CUDAを切り替える。
+単成分Landau–Lifshitz計算には`ScriptLibrary/legacy/RunEnvironment/environment.nse_fluctuating.yaml`を使用する。
+CUDA版は`ScriptLibrary/legacy/RunEnvironment/environment.nse_fluctuating.cuda.yaml`を使い、`parallel.use_mpi`で単一GPU／MPI＋CUDAを切り替える。
 別YAMLの生成、無次元ボルツマン数、専用輸送と固定dtの制約は
 [揺らぎ拡張の手順](../physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照。
 
@@ -95,31 +95,31 @@ git submodule update --init --recursive
 
 ## 4. 外部実行環境を生成する
 
-PowerShellで設計書のコピーを作る。
+FrameWorkのルートを開き、PowerShellで設計書のコピーを作る。
 
 ```powershell
-$framework = "$env:USERPROFILE\Documents\Codex\FrameWork"
+$framework = (Get-Location).Path
 $tool = "$framework\ScriptLibrary\RunEnvironment"
 $designs = "$env:USERPROFILE\ResearchRuns\Designs"
 $design = "$designs\nse.yaml"
 
 New-Item -ItemType Directory -Force $designs | Out-Null
-Copy-Item "$tool\environment.nse.yaml" $design
+Copy-Item "$tool\..\legacy\RunEnvironment\environment.nse.yaml" $design
 ```
 
-Linux（bash）では次のようにコピーする。
+Linux（bash）でもFrameWorkのルートを開いてコピーする。
 
 ```bash
-framework="$HOME/Research/FrameWork"
+framework="$PWD"
 tool="$framework/ScriptLibrary/RunEnvironment"
 designs="$HOME/ResearchRuns/Designs"
 design="$designs/nse.yaml"
 
 mkdir -p "$designs"
-cp "$tool/environment.nse.yaml" "$design"
+cp "$tool/../legacy/RunEnvironment/environment.nse.yaml" "$design"
 ```
 
-Linuxではコピーした設計書の`source.framework_root`、`destination`、
+Linuxではコピーした設計書の`destination`、
 `select.target`をLinux用へ変更する。具体例は
 [`../../../docs/WINDOWS_LINUX_COMMANDS.md`](../../../../docs/WINDOWS_LINUX_COMMANDS.md)の第6章を参照する。
 
@@ -177,16 +177,16 @@ parallel:
 
 ```powershell
 python "$tool\prepare_environment.py" $design --list-options model
-python "$tool\prepare_environment.py" $design --dry-run
-python "$tool\prepare_environment.py" $design
+python "$tool\prepare_environment.py" $design --framework-root "$framework" --dry-run
+python "$tool\prepare_environment.py" $design --framework-root "$framework"
 ```
 
 Linux（bash）:
 
 ```bash
 python3 "$tool/prepare_environment.py" "$design" --list-options model
-python3 "$tool/prepare_environment.py" "$design" --dry-run
-python3 "$tool/prepare_environment.py" "$design"
+python3 "$tool/prepare_environment.py" "$design" --framework-root "$framework" --dry-run
+python3 "$tool/prepare_environment.py" "$design" --framework-root "$framework"
 ```
 
 生成ログに表示された`nse_caseNNNN`へ移動する。
@@ -390,10 +390,10 @@ python3 ./tools/postprocess_case.py
 
 ## 8. SolverLibrary上で直接ビルドする
 
-開発時のテストでは共通ランナー`ScriptLibrary/BuildSolver`を使う。
+開発時のテストでは共通ランナー`ScriptLibrary/BuildSolver`を使う。各例はFrameWorkのルートから実行する。
 
 ```powershell
-Set-Location "$env:USERPROFILE\Documents\Codex\FrameWork\ScriptLibrary\BuildSolver"
+Set-Location -LiteralPath .\ScriptLibrary\BuildSolver
 
 python .\build_model.py .\build.yaml --model nse --list-profiles
 python .\build_model.py .\build.yaml `
@@ -407,7 +407,7 @@ python .\build_model.py .\build.yaml `
 Linux（bash）:
 
 ```bash
-cd "$HOME/Research/FrameWork/ScriptLibrary/BuildSolver"
+cd ./ScriptLibrary/BuildSolver
 
 python3 ./build_model.py ./build.yaml --model nse --list-profiles
 python3 ./build_model.py ./build.yaml \
@@ -435,10 +435,10 @@ python3 ./build_model.py ./build.yaml \
 
 ## 9. 互換・低レベル手順
 
-NSE単体の`config/build.yaml`を読む互換ランナー:
+NSE単体の`config/build.yaml`を読む互換ランナー。各例はFrameWorkのルートから実行する。
 
 ```powershell
-Set-Location "$env:USERPROFILE\Documents\Codex\FrameWork\SolverLibrary\NSE"
+Set-Location -LiteralPath .\SolverLibrary\NSE
 python .\tools\build_from_yaml.py .\config\build.yaml --validate-only
 python .\tools\build_from_yaml.py .\config\build.yaml
 ```
@@ -446,7 +446,7 @@ python .\tools\build_from_yaml.py .\config\build.yaml
 Linux（bash）:
 
 ```bash
-cd "$HOME/Research/FrameWork/SolverLibrary/NSE"
+cd ./SolverLibrary/NSE
 python3 ./tools/build_from_yaml.py ./config/build.yaml --validate-only
 python3 ./tools/build_from_yaml.py ./config/build.yaml
 ```

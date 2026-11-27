@@ -35,13 +35,14 @@ CMakeが明示的に拒否します。
 
 ## ビルド
 
-HPC SDKに合わせて次の環境変数を設定します。cuFFTMp、NVSHMEM、MPIを異なる
+使用するHPC SDKリリースのディレクトリを指定し、次の環境変数を設定します。cuFFTMp、NVSHMEM、MPIを異なる
 HPC SDKリリースから混在させないでください。
 
 ```bash
-export CUFFTMP_ROOT=/opt/nvidia/hpc_sdk/Linux_x86_64/25.5/math_libs
-export NVSHMEM_ROOT=/opt/nvidia/hpc_sdk/Linux_x86_64/25.5/comm_libs/nvshmem
-export MPI_HOME=/opt/nvidia/hpc_sdk/Linux_x86_64/25.5/comm_libs/hpcx/latest/ompi
+read -r -p "HPC SDKリリースのディレクトリの絶対パス: " hpc_sdk_root
+export CUFFTMP_ROOT="$hpc_sdk_root/math_libs"
+export NVSHMEM_ROOT="$hpc_sdk_root/comm_libs/nvshmem"
+export MPI_HOME="$hpc_sdk_root/comm_libs/hpcx/latest/ompi"
 
 cmake -S SolverLibrary/NSE -B build/nse-cufftmp \
   -DCMAKE_BUILD_TYPE=Release \

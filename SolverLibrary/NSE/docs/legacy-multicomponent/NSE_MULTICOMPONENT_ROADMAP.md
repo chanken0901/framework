@@ -579,11 +579,11 @@ python3 ./ScriptLibrary/BuildSolver/build_model.py \
 ```
 
 実行環境設計書は
-`ScriptLibrary/RunEnvironment/environment.nse_multicomponent.viscous.yaml`
+`ScriptLibrary/legacy/RunEnvironment/environment.nse_multicomponent.viscous.yaml`
 を使用する。
 
 Stage 5はprofileを`cpu_serial_reactor`へ、実行環境設計書を
-`ScriptLibrary/RunEnvironment/environment.nse_multicomponent.reactor.yaml`へ変更する。
+`ScriptLibrary/legacy/RunEnvironment/environment.nse_multicomponent.reactor.yaml`へ変更する。
 
 Windows（PowerShell）:
 
@@ -606,7 +606,7 @@ python3 ./ScriptLibrary/BuildSolver/build_model.py \
 ```
 
 Stage 6はprofile `cpu_serial_reactive`と実行環境設計書
-`ScriptLibrary/RunEnvironment/environment.nse_multicomponent.reactive.yaml`を使用する。
+`ScriptLibrary/legacy/RunEnvironment/environment.nse_multicomponent.reactive.yaml`を使用する。
 
 Windows（PowerShell）:
 
@@ -629,7 +629,7 @@ python3 ./ScriptLibrary/BuildSolver/build_model.py \
 ```
 
 Stage 7はprofile `cpu_serial_reactive_boundaries`と実行環境設計書
-`ScriptLibrary/RunEnvironment/environment.nse_multicomponent.reactive_boundaries.yaml`を使用する。
+`ScriptLibrary/legacy/RunEnvironment/environment.nse_multicomponent.reactive_boundaries.yaml`を使用する。
 
 Windows（PowerShell）:
 

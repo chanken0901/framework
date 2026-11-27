@@ -2,7 +2,7 @@ program test_fluctuating
   use iso_fortran_env, only: int64
   use mod_precision, only: dp
   use mod_common_config, only: simulation_config, update_derived_config
-  use mod_model_config, only: nse_config
+  use mod_model_config, only: nse_config,nse_dynamic_viscosity
   use mod_fh_random, only: philox4x32
   use mod_nse_fluctuating, only: fh_sample,add_fh_noise,add_fh_transport,validate_fh
   implicit none
@@ -132,5 +132,41 @@ program test_fluctuating
   if (abs(variance/expected-1)>0.12_dp) error stop 'discrete fluctuation dissipation balance'
   thermal_variance=thermal_variance/1500-(thermal_average/1500)**2
   if (abs(thermal_variance/(-a*thermal_work)-1)>0.12_dp) error stop 'discrete thermal FDT'
+  call check_variable_transport
   print *, 'Landau-Lifshitz covariance, conservation, decomposition and discrete FDT tests passed'
+
+contains
+
+  subroutine check_variable_transport
+    real(dp), parameter :: hot=4._dp
+    real(dp) :: stress_constant(3,3),heat_constant(3),amplitude,temperature,shear_velocity
+    integer :: ix
+    nse%viscosity_model='constant'
+    call fh_sample(1,1,1,sim,nse,hot,dt,stress_constant,heat_constant)
+    nse%viscosity_model='sutherland'
+    call validate_fh(sim,nse)
+    mu=nse_dynamic_viscosity(nse,hot)
+    kappa=mu*nse%gamma/((nse%gamma-1)*nse%prandtl)
+    amplitude=sqrt(mu*nse%reynolds)
+    call fh_sample(1,1,1,sim,nse,hot,dt,s,heat)
+    if(maxval(abs(s-amplitude*stress_constant))>1.e-13_dp.or. &
+       maxval(abs(heat-amplitude*heat_constant))>1.e-13_dp) error stop 'Sutherland noise amplitude'
+
+    ! The hot stripe has no incoming x gradient at cell 3. Its outgoing
+    ! momentum and energy fluxes must use the hot anchor coefficient.
+    q=0
+    q(:,:,:,1)=1
+    do i=-2,7
+      ix=modulo(i-1,sim%nx)+1
+      temperature=merge(hot,1._dp,ix==2.or.ix==3)
+      shear_velocity=merge(1._dp,0._dp,ix==2.or.ix==3)
+      q(i,:,:,3)=shear_velocity
+      q(i,:,:,5)=temperature/(nse%gamma-1)+0.5_dp*shear_velocity**2
+    end do
+    rhs=0
+    call add_fh_transport(q,rhs,sim,nse,1,4,1,4)
+    if(abs(rhs(3,2,2,3)+mu/sim%dx**2)>1.e-12_dp) error stop 'Sutherland shear flux'
+    if(abs(rhs(3,2,2,5)+(0.5_dp*mu+(hot-1)*kappa)/sim%dx**2)>1.e-12_dp) &
+      error stop 'Sutherland heat flux'
+  end subroutine check_variable_transport
 end program

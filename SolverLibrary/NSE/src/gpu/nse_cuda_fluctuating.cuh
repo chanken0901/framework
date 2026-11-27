@@ -65,6 +65,9 @@ __global__ void fh_flux_kernel(const double* q,double* flux,GridView g,FhView f,
     for(int v=0;v<3;++v) u[v]=f.boundary.reference[lowface][v+1];
     t=f.boundary.reference[lowface][4]/f.boundary.reference[lowface][0];
   }
+  // The LLNS deterministic flux and random flux use the same anchor temperature.
+  const double ratio=viscosity_ratio(g,t);
+  const double mu=f.mu*ratio, kappa=f.kappa*ratio;
   for(int d=0;d<3;++d) {
     if(outside==1 && lowface!=2*d) continue;
     int face=lowface;
@@ -77,7 +80,7 @@ __global__ void fh_flux_kernel(const double* q,double* flux,GridView g,FhView f,
       tp=f.boundary.reference[face][4]/f.boundary.reference[face][0];
     }
     for(int v=0;v<3;++v) { grad[v][d]=(up[v]-u[v])/h[d]; vel[v][d]=0.5*(up[v]+u[v]); }
-    heat[d]=f.kappa*(tp-t)/h[d];
+    heat[d]=kappa*(tp-t)/h[d];
   }
   if(noise) {
     double z[9];
@@ -86,13 +89,13 @@ __global__ void fh_flux_kernel(const double* q,double* flux,GridView g,FhView f,
     for(int v=0;v<9;++v) z[v]=fh_normal_cuda(rng[0],rng[1],rng[2],
         f.step,f.seed,v+1);
     const double scale=2*f.beta/(h[0]*h[1]*h[2]*dt);
-    const double a=sqrt(scale*f.mu*t),mean=(z[0]+z[1]+z[2])/3.0;
-    for(int v=0;v<3;++v) { s[v][v]=sqrt(2.0)*a*(z[v]-mean); heat[v]=sqrt(scale*f.kappa*t*t)*z[v+6]; }
+    const double a=sqrt(scale*mu*t),mean=(z[0]+z[1]+z[2])/3.0;
+    for(int v=0;v<3;++v) { s[v][v]=sqrt(2.0)*a*(z[v]-mean); heat[v]=sqrt(scale*kappa*t*t)*z[v+6]; }
     s[0][1]=s[1][0]=a*z[3]; s[0][2]=s[2][0]=a*z[4]; s[1][2]=s[2][1]=a*z[5];
   } else {
     const double div=grad[0][0]+grad[1][1]+grad[2][2];
     for(int v=0;v<3;++v) for(int d=0;d<3;++d)
-      s[v][d]=f.mu*(grad[v][d]+grad[d][v])-(v==d?2*f.mu*div/3.0:0.0);
+      s[v][d]=mu*(grad[v][d]+grad[d][v])-(v==d?2*mu*div/3.0:0.0);
   }
   for(int d=0;d<3;++d) {
     if(!active[d]) continue;

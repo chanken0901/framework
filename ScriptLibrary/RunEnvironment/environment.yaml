@@ -1,0 +1,113 @@
+# FrameWork実行環境 設計書バージョン2
+# model.name でソルバーを選び、選んだ models 内で計算の種類を設定する。
+# 格子数・物性値・時間刻み・結果出力先は生成された cases/<case_id>/case.yaml で設定する。
+# /mnt/research-share 以下は記入例。実際にアクセスできるパスに置き換える。
+# 下の機材設定はLinux CPU + MPIの例。別の機材では target.machine をこの設計書内で編集する。
+schema_version: 2
+environment_id: research_run
+
+# コピー元のFrameWork。prepare_environment.pyに --framework-root を渡す場合はそちらが優先。
+source:
+  framework_root: "/mnt/research-share/FrameWork"
+
+model:
+  name: nse  # nse または gpe。下の models から選択した設定を使う
+
+# 実行環境と台帳。ResearchRuns直下に nse_caseNNNN を作る。
+destination:
+  root: "/mnt/research-share/ResearchRuns"
+  case_index: "/mnt/research-share/ResearchRuns/case_index.csv"
+  auto_case_number: true
+  case_number_width: 4
+  case_number_start: 1
+
+# ビルド・実行に使う機械設定はここに記入する。ツール名はPATHから検索される。
+target:
+  type: workstation
+  machine:
+    schema_version: 1
+    profile_id: linux_gnu_mpi
+    platform: linux
+    generator: Ninja
+
+    tools:
+      cmake: cmake
+      ctest: ctest
+      mpi_launcher: mpiexec
+      mpi_process_option: -n
+
+    compiler:
+      fortran: mpifort
+      common_flags:
+        - -fallow-invalid-boz
+        - -fallow-argument-mismatch
+      warning_flags:
+        - -Wall
+        - -Wextra
+      debug_flags:
+        - -O0
+        - -g
+        - -fcheck=all
+        - -fbacktrace
+      release_flags:
+        - -O2
+      relwithdebinfo_flags:
+        - -O2
+        - -g
+
+    mpi:
+      provider: SYSTEM
+
+    openmp:
+      enabled: true
+
+    libraries:
+      fftw_root:
+      decomp2d_root:
+      cuda_compiler:
+      cuda_toolkit_root:
+      cuda_architectures:
+      cufftmp_root:
+      nvshmem_root:
+      cufftmp_api: auto
+
+    environment: {}
+
+execution:
+  configuration: Release
+  parallel_jobs: 4
+
+parallel:
+  use_mpi: true
+  use_openmp: false
+  use_cuda: false
+  fft_decomposition: slab  # GPEのMPI FFT分割方式
+
+scheduler:
+  enabled: false
+
+archive:
+  enabled: false
+
+# 選択したモデルのブロックを使用する。
+models:
+  nse:
+    simulation:
+      scenario: taylor_green  # ほかに hit、uniform_flow、衝撃波・読み込み乱流など
+      grid: uniform
+      viscosity: sutherland
+      convection: keep6
+      forcing: none
+      fluctuating_hydrodynamics: false
+    case:
+      label: taylor_green
+      description: Taylor-Green vortex
+      project_name: NSEResearch
+
+  gpe:
+    simulation:
+      scenario: quantum_taylor_green
+    case:
+      label: quantum_taylor_green
+      description: Quantum Taylor-Green vortex
+      project_name: GPEResearch

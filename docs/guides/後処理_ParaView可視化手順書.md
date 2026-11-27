@@ -3,7 +3,7 @@
 **版:** 2.2
 **更新日:** 2026-11-09（初回操作・図解を追加）
 **対象:** 研究フレームワークから生成したGPE/NSE実行環境  
-**正本:** `C:\Users\Owner\Documents\Codex\FrameWork`
+**元ソース:** 使用するFrameWorkのクローン
 
 > コマンド表記: OS固有の操作はWindows（PowerShell）とLinux（bash）を併記します。共通の読み替えは[`docs/WINDOWS_LINUX_COMMANDS.md`](../WINDOWS_LINUX_COMMANDS.md)を参照してください。
 
@@ -84,12 +84,12 @@ ParaViewでは個々のVTIではなく、通常は`collection.pvd`を開きま�
 
 ### 3.1 実行環境ルートへ移動する
 
-対象の実行環境ルートへ移動します。以下では`nse_case0012`を例にします。
+環境生成ログに表示された出力先を入力し、対象の実行環境ルートへ移動します。
 
 Windows（PowerShell）:
 
 ```powershell
-Set-Location "$env:USERPROFILE\ResearchRuns\nse_case0012"
+Set-Location -LiteralPath (Read-Host '生成ログに表示された実行環境の絶対パス')
 ```
 
 現在位置を確認します。
@@ -106,7 +106,8 @@ Test-Path .\tools\postprocess_case.py
 Linux（bash）:
 
 ```bash
-cd "$HOME/ResearchRuns/nse_case0012"
+read -r -p '生成ログに表示された実行環境の絶対パス: ' run_root
+cd -- "$run_root"
 pwd
 test -f ./environment.lock.json && echo "environment.lock.json: OK"
 test -f ./tools/postprocess_case.py && echo "postprocess_case.py: OK"
@@ -247,16 +248,34 @@ ParaViewのPropertiesで`Apply`を押し、上部の時刻操作ボタンまた�
 python .\tools\postprocess_case.py --steps latest --stride 1
 ```
 
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py --steps latest --stride 1
+```
+
 ### 4.2 指定した保存ステップだけ変換する
 
 ```powershell
 python .\tools\postprocess_case.py --steps 0,500,1000 --stride 1
 ```
 
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py --steps 0,500,1000 --stride 1
+```
+
 ### 4.3 範囲と間隔を指定する
 
 ```powershell
 python .\tools\postprocess_case.py --steps 0:1000:100 --stride 1
+```
+
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py --steps 0:1000:100 --stride 1
 ```
 
 `0:1000:100`は0から1000までを100刻みで選びます。終端1000も対象に含みます。
@@ -266,6 +285,12 @@ python .\tools\postprocess_case.py --steps 0:1000:100 --stride 1
 
 ```powershell
 python .\tools\postprocess_case.py --steps all --stride 1
+```
+
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py --steps all --stride 1
 ```
 
 大規模三次元計算ではVTIの容量と変換時間が大きくなります。先に`latest`と
@@ -305,6 +330,12 @@ python .\tools\postprocess_case.py `
   --stride 1
 ```
 
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py --fields density,phase --steps latest --stride 1
+```
+
 利用できる代表的な場は次のとおりです。
 
 | 場 | 定義 | 用途 |
@@ -331,6 +362,12 @@ python .\tools\postprocess_case.py `
   --fields rho,u,v,w,p `
   --steps latest `
   --stride 1
+```
+
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py --fields rho,u,v,w,p --steps latest --stride 1
 ```
 
 | 場 | 内容 |
@@ -378,6 +415,12 @@ MPIでは一つの保存ステップにつきrank数分のSLFを出力します�
 
 ```powershell
 python .\tools\postprocess_case.py --help
+```
+
+Linux（bash）
+
+```bash
+python3 ./tools/postprocess_case.py --help
 ```
 
 | オプション | 内容 |
@@ -571,8 +614,7 @@ SLFの実際の出力先と`environment.lock.json`の`case_directory`を確認�
 
 ### 12.2 `unrecognized arguments: --steps`または`--inspect-only`
 
-生成済み実行環境の変換器が古い状態です。`python .\tools\postprocess_case.py --version`
-を確認し、14章に従って実行環境を再生成します。
+生成済み実行環境の変換器が古い状態です。[3.2節の版確認](#32-ツールの版を確認する)を行い、14章に従って実行環境を再生成します。
 
 ### 12.3 `Rank-wise SLF conversion requires meta.json`
 
@@ -585,7 +627,9 @@ MPI rank分割SLFには正しい`output\meta.json`が必要です。`--meta`で�
 異なる、または出力が途中で中断しています。各保存ステップのrankファイル数を確認します。
 
 ```powershell
-Get-ChildItem .\cases\<case_id>\output -Filter *rank*.slf |
+$lock = Get-Content .\environment.lock.json | ConvertFrom-Json
+$output = Join-Path $lock.case_directory 'output'
+Get-ChildItem -LiteralPath $output -Filter '*rank*.slf' |
   Group-Object { $_.BaseName -replace '_rank\d+$','' } |
   Select-Object Name,Count
 ```
@@ -593,8 +637,8 @@ Get-ChildItem .\cases\<case_id>\output -Filter *rank*.slf |
 Linux（bash）:
 
 ```bash
-case_id=case0012
-find "./cases/$case_id/output" -maxdepth 1 -type f -name '*rank*.slf' -printf '%f\n' |
+output="$(python3 -c 'import json; p=json.load(open("environment.lock.json")); print(p["case_directory"] + "/output")')"
+find "$output" -maxdepth 1 -type f -name '*rank*.slf' -printf '%f\n' |
   sed -E 's/_rank[0-9]+\.slf$//' |
   sort |
   uniq -c
@@ -662,7 +706,7 @@ python3 tools/postprocess_case.py --steps 0:1000:100 --stride 1
 ## 14. 古い実行環境の更新
 
 実行環境内の`SolverLibrary`、`ScriptLibrary`、`tools`は、環境生成時にFrameWorkから
-コピーされたスナップショットです。FrameWork側を更新しても、既存のResearchRuns配下へ
+コピーされたスナップショットです。FrameWork側を更新しても、既存の実行環境へ
 自動反映されません。
 
 現在の版を確認します。

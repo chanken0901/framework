@@ -10,6 +10,25 @@
 ビルド、テスト、実行を行います。SolverLibrary内の各`solver_manifest.yaml`が、使用可能な
 ソルバープロファイルとCMake設定を公開します。
 
+Linuxでこの共通ビルドツールを使う場合は、最初にクローン先のルートから
+次のコマンドで設定ファイルを作ります。
+
+```bash
+cd ./ScriptLibrary/BuildSolver
+cp -n ./build.yaml ./build.linux.yaml
+```
+
+コピーした `build.linux.yaml` の `machine_profile` と
+`build.output_root` を次の値に変更します。既存の `build` ブロック内の他のキーは維持します。
+
+```yaml
+machine_profile: machine_profiles/linux_gnu_mpi.yaml
+build:
+  output_root: ~/SolverLibraryBuild
+```
+
+以下のLinuxコマンドはBuildSolverディレクトリから実行します。
+
 ## 1. モデルの選択
 
 [`build.yaml`](build.yaml)を編集します。
@@ -45,8 +64,8 @@ python .\build_model.py .\build.yaml --model gpe --list-profiles
 Linux（bash）:
 
 ```bash
-python3 ./build_model.py ./build.yaml --list-models
-python3 ./build_model.py ./build.yaml --model gpe --list-profiles
+python3 ./build_model.py ./build.linux.yaml --list-models
+python3 ./build_model.py ./build.linux.yaml --model gpe --list-profiles
 ```
 
 ## 2. 対応プロファイル
@@ -74,7 +93,7 @@ python .\build_model.py .\build.yaml `
 Linux（bash）:
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model nse --profile cuda_single --test
 ```
 
@@ -107,7 +126,7 @@ python .\build_model.py .\build.yaml `
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model nse_multicomponent \
   --profile cpu_serial_foundation \
   --validate-only
@@ -123,7 +142,7 @@ python .\build_model.py .\build.yaml `
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model nse_multicomponent \
   --profile cpu_serial_passive_scalar \
   --test
@@ -139,7 +158,7 @@ python .\build_model.py .\build.yaml `
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model nse_multicomponent \
   --profile cpu_serial_inviscid \
   --test
@@ -155,7 +174,7 @@ python .\build_model.py .\build.yaml `
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model nse_multicomponent \
   --profile cpu_serial_thermally_perfect \
   --test
@@ -171,7 +190,7 @@ python .\build_model.py .\build.yaml `
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model nse_multicomponent \
   --profile cpu_serial_viscous \
   --test
@@ -187,7 +206,7 @@ python .\build_model.py .\build.yaml `
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model nse_multicomponent \
   --profile cpu_serial_reactor \
   --test
@@ -203,7 +222,7 @@ python .\build_model.py .\build.yaml `
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model nse_multicomponent \
   --profile cpu_serial_reactive \
   --test
@@ -219,7 +238,7 @@ python .\build_model.py .\build.yaml `
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model nse_multicomponent \
   --profile cpu_serial_reactive_boundaries \
   --test
@@ -240,19 +259,19 @@ python3 ./build_model.py ./build.yaml \
 
 ## 3. ビルド
 
-WindowsではローカルFrameWorkのBuildSolverから実行します。
+FrameWorkのクローン先のルートで端末を開き、BuildSolverへ移動します。
 
 ```powershell
-Set-Location "$env:USERPROFILE\Documents\Codex\FrameWork\ScriptLibrary\BuildSolver"
+Set-Location -LiteralPath .\ScriptLibrary\BuildSolver
 ```
 
 Linux（bash）:
 
 ```bash
-cd "$HOME/Research/FrameWork/ScriptLibrary/BuildSolver"
+cd ./ScriptLibrary/BuildSolver
 ```
 
-NASの`\\Mozart\share\FrameWork`は同期ミラーであり、BuildSolverの直接実行場所には
+所属先で指定されたNASは同期ミラーとして扱い、BuildSolverの直接実行場所には
 しません。通常の計算では、RunEnvironmentで生成した外部実行環境内の
 `ScriptLibrary\BuildSolver`を`run_case.py`から呼び出します。
 
@@ -263,7 +282,7 @@ python .\build_model.py .\build.yaml --validate-only
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml --validate-only
+python3 ./build_model.py ./build.linux.yaml --validate-only
 ```
 
 検証、CMake configure、buildをまとめて実行します。
@@ -273,7 +292,7 @@ python .\build_model.py .\build.yaml
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml
+python3 ./build_model.py ./build.linux.yaml
 ```
 
 コマンドラインで一時的にモデルとプロファイルを変更することもできます。
@@ -286,7 +305,7 @@ python .\build_model.py .\build.yaml `
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model gpe \
   --profile cpu_mpi_dft \
   --build
@@ -304,17 +323,18 @@ python3 ./build_model.py ./build.yaml \
 既存の実行ファイルを再ビルドせずに起動する場合は、`--build`を付けず
 `--run`だけを指定します。`--run`ではCMake configure、build、Visual Studio
 ビルド環境の初期化を行いません。
+以下の`$caseDir`（PowerShell）または`$case_dir`（bash）には、入力ファイルがあるケースの絶対パスを設定します。
 
 ```powershell
 python .\build_model.py .\build.yaml `
   --model gpe --profile cuda_single --run `
-  --input-file "C:\path\to\case\input.nml"
+  --input-file "$caseDir\input.nml"
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model gpe --profile cuda_single --run \
-  --input-file "$HOME/path/to/case/input.nml"
+  --input-file "$case_dir/input.nml"
 ```
 
 ### NSE
@@ -322,14 +342,14 @@ python3 ./build_model.py ./build.yaml \
 ```powershell
 python .\build_model.py .\build.yaml `
   --model nse --build --run `
-  --input-file "C:\path\to\case\input.dat" `
+  --input-file "$caseDir\input.dat" `
   --processes 4 --omp-threads 8
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model nse --build --run \
-  --input-file "$HOME/path/to/case/input.dat" \
+  --input-file "$case_dir/input.dat" \
   --processes 4 --omp-threads 8
 ```
 
@@ -342,14 +362,14 @@ NSEは入力を実行ディレクトリの`input.dat`として読みます。ラ
 python .\build_model.py .\build.yaml `
   --model gpe --profile cpu_serial_dft `
   --build --run `
-  --input-file "C:\path\to\case\input.nml"
+  --input-file "$caseDir\input.nml"
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model gpe --profile cpu_serial_dft \
   --build --run \
-  --input-file "$HOME/path/to/case/input.nml"
+  --input-file "$case_dir/input.nml"
 ```
 
 ### GPE MPI
@@ -358,47 +378,47 @@ python3 ./build_model.py ./build.yaml \
 python .\build_model.py .\build.yaml `
   --model gpe --profile cpu_mpi_dft `
   --build --run `
-  --input-file "C:\path\to\case\input.nml" `
+  --input-file "$caseDir\input.nml" `
   --processes 4
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model gpe --profile cpu_mpi_dft \
   --build --run \
-  --input-file "$HOME/path/to/case/input.nml" \
+  --input-file "$case_dir/input.nml" \
   --processes 4
 ```
 
-入力パスを設計書へ保存する場合は、モデルごとの`input_file`へ記述します。
+入力パスを設計書へ保存する場合は、モデルごとの`input_file`へ記述します。相対パスの基準は設計書のあるフォルダです。
 
 ```yaml
 models:
   gpe:
     profile: cpu_mpi_dft
-    input_file: C:/Research/cases/gpe001/input.nml
+    input_file: cases/gpe001/input.nml
 ```
 
 ## 5. FFTW・CUDA・cuFFTMp
 
-外部ライブラリの場所はケース設計書ではなく、
-`machine_profiles/windows_gnu_msmpi.yaml`または`linux_gnu_mpi.yaml`へ記述します。
+外部ライブラリの場所は使うマシンプロファイルの`libraries`へ記述します。
+次のWindows例では、山括弧内を各ライブラリの実際の絶対パスに置き換えます。YAMLでは区切り文字に`/`を使います。
 
 ```yaml
 libraries:
-  fftw_root: C:/fftw
-  decomp2d_root: C:/path/to/2decomp-fft
-  cuda_compiler: C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.0/bin/nvcc.exe
-  cuda_toolkit_root: C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.0
+  fftw_root: "<FFTWの導入先>"
+  decomp2d_root: "<2DECOMP&FFTの導入先>"
+  cuda_compiler: "<CUDA Toolkitの導入先>/bin/nvcc.exe"
+  cuda_toolkit_root: "<CUDA Toolkitの導入先>"
   cuda_architectures: 86
 ```
 
-cuFFTMpはLinux用マシンプロファイルへ次を設定します。
+cuFFTMpはLinux用マシンプロファイルへ次を設定します。山括弧内を各ライブラリの実際の絶対パスに置き換えます。
 
 ```yaml
 libraries:
-  cufftmp_root: /path/to/nvhpc/math_libs
-  nvshmem_root: /path/to/nvhpc/comm_libs/nvshmem
+  cufftmp_root: "<cuFFTMpのライブラリディレクトリ>"
+  nvshmem_root: "<NVSHMEMのライブラリディレクトリ>"
   cufftmp_api: auto
 ```
 
@@ -417,7 +437,7 @@ python .\build_model.py .\build.yaml `
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model gpe --profile cpu_serial_dft \
   --configuration Debug --build
 ```
@@ -431,7 +451,7 @@ python .\build_model.py .\build.yaml `
 ```
 
 ```bash
-python3 ./build_model.py ./build.yaml \
+python3 ./build_model.py ./build.linux.yaml \
   --model gpe --profile cpu_serial_dft \
   --test
 ```

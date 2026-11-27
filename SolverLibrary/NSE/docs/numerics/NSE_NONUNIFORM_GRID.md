@@ -285,12 +285,11 @@ python3 SolverLibrary/NSE/tests/check_nonuniform_production.py --cpu build/nse-c
 
 Gitの操作は未実施。この接続は以前の不等間隔演算・境界実装に依存するため、
 それらが未コミットなら先に変更を確認して含めること。
-下記は今回編集したファイルをまとめてステージするPowerShell用。
+下記は今回編集したファイルをまとめてステージする例。FrameWorkのルートで実行する。
 同じファイル内に別作業の変更がある場合はそれも含まれるため、diffを確認する。
 今回のツール環境ではGitのworktree認識が失敗し、既存のステージ状態は確認できなかった。
 
 ```powershell
-Set-Location 'C:\Users\Owner\Documents\Codex\FrameWork'
 $nse = 'SolverLibrary/NSE'
 $runenv = 'ScriptLibrary/RunEnvironment'
 $files = @(
@@ -320,8 +319,39 @@ git diff --cached --check
 git commit -m "Enable validated nonuniform NSE runs with physical-coordinate VTK output"
 ```
 
-Linuxの場合はリポジトリのルートへ移動し、同じファイル一覧を `git add --` に渡す。
-commitコマンドは共通。pushは現在のブランチ・送信先を確認して別途行う。
+Linux（bash）：
+
+```bash
+nse='SolverLibrary/NSE'
+runenv='ScriptLibrary/RunEnvironment'
+files=(
+  "$nse/src/common/mod_common_config.f90"
+  "$nse/src/grid/mod_grid_axis.f90"
+  "$nse/src/io/mod_input_reader.f90"
+  "$nse/src/io/mod_slf_output.f90"
+  "$nse/src/time/mod_nse_time_integration.f90"
+  "$nse/src/gpu/nse_cuda_bridge.cu"
+  "$nse/src/main/main_nse.f90"
+  "$nse/src/main/main_nse_cuda.f90"
+  "$nse/src/main/main_nse_mpi_cuda.f90"
+  "$nse/solver_manifest.yaml"
+  "$nse/docs/numerics/NSE_NONUNIFORM_GRID.md"
+  "$nse/docs/usage/NSE_BUILD_AND_RUN.md"
+  "$nse/examples/nonuniform_tgv.case.yaml"
+  "$nse/tests/input_nonuniform_production.dat"
+  "$nse/tests/check_nonuniform_production.py"
+  "$runenv/case_input.py"
+  "$runenv/case_templates/nse.yaml"
+  "$runenv/tests/test_case_input.py"
+)
+git add -- "${files[@]}"
+git diff --cached --stat
+git diff --cached --check
+# 内容を確認してから実行:
+git commit -m "Enable validated nonuniform NSE runs with physical-coordinate VTK output"
+```
+
+pushは現在のブランチ・送信先を確認して別途行う。
 
 ## 開発履歴：周期・無反射の境界処理（本計算接続前）
 

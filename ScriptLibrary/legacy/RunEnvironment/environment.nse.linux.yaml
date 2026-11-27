@@ -1,0 +1,164 @@
+# この設計書のコピーを編集して、Linux CPU + MPI の小規模Taylor–Green計算を作る。
+# /mnt/research-share 以下は記入例。実際にアクセスできる絶対パスに置き換える。
+schema_version: 2
+environment_id: nse_linux_taylor_green
+
+# コピー元のFrameWork。prepare_environment.pyに --framework-root を渡す場合はそちらが優先。
+source:
+  framework_root: "/mnt/research-share/FrameWork"
+
+model:
+  name: nse
+
+# 実行環境と台帳。ResearchRuns直下に nse_caseNNNN を作る。
+destination:
+  root: "/mnt/research-share/ResearchRuns"
+  case_index: "/mnt/research-share/ResearchRuns/case_index.csv"
+  auto_case_number: true
+  case_number_width: 4
+  case_number_start: 1
+
+# ビルド・実行に使う機械設定はここに記入する。ツール名はPATHから検索される。
+target:
+  type: workstation
+  machine:
+    schema_version: 1
+    profile_id: linux_gnu_mpi
+    platform: linux
+    generator: Ninja
+
+    tools:
+      cmake: cmake
+      ctest: ctest
+      mpi_launcher: mpiexec
+      mpi_process_option: -n
+
+    compiler:
+      fortran: mpifort
+      common_flags:
+        - -fallow-invalid-boz
+        - -fallow-argument-mismatch
+      warning_flags:
+        - -Wall
+        - -Wextra
+      debug_flags:
+        - -O0
+        - -g
+        - -fcheck=all
+        - -fbacktrace
+      release_flags:
+        - -O2
+      relwithdebinfo_flags:
+        - -O2
+        - -g
+
+    mpi:
+      provider: SYSTEM
+
+    openmp:
+      enabled: true
+
+    libraries:
+      fftw_root:
+      decomp2d_root:
+      cuda_compiler:
+      cuda_toolkit_root:
+      cuda_architectures:
+      cufftmp_root:
+      nvshmem_root:
+      cufftmp_api: auto
+
+    environment: {}
+
+execution:
+  configuration: Release
+  parallel_jobs: 4
+
+parallel:
+  use_mpi: true
+  use_openmp: false
+  use_cuda: false
+
+scheduler:
+  enabled: false
+
+archive:
+  enabled: false
+
+simulation:
+  scenario: taylor_green
+  grid: uniform
+  viscosity: sutherland
+  convection: keep6
+  forcing: none
+  fluctuating_hydrodynamics: false
+
+case:
+  label: taylor_green
+  description: Small Taylor-Green CPU MPI run
+  project_name: NSEResearch
+  # 同じ項目名で生成後の case.yaml に反映する。
+  settings:
+    physics:
+      nse:
+        nv: 5
+        nghost: 3
+        gamma: 1.4
+        small_rho: 1.0e-12
+        small_p: 1.0e-12
+        rho0: 1.0
+        mach_number: 0.5
+        reynolds_number: 100.0
+        viscosity_temperature_ref: 1.0
+        sutherland_ratio: 0.4041735310269083
+        prandtl_number: 0.72
+    flow:
+      taylor_green:
+        amplitude: 1.0
+        mode_x: 1
+        mode_y: 1
+        mode_z: 1
+    grid:
+      nx: 16
+      ny: 16
+      nz: 16
+      x_min: 0.0
+      x_max: 6.283185307179586
+      y_min: 0.0
+      y_max: 6.283185307179586
+      z_min: 0.0
+      z_max: 6.283185307179586
+    boundary:
+      faces:
+        x_min:
+          type: periodic
+        x_max:
+          type: periodic
+        y_min:
+          type: periodic
+        y_max:
+          type: periodic
+        z_min:
+          type: periodic
+        z_max:
+          type: periodic
+    time:
+      use_fixed_dt: false
+      dt: 0.0
+      cfl: 0.25
+      t_max: 0.1
+      nsteps: 10
+      output_frequency: 2
+    solver:
+      mpi_processes: 4
+      omp_threads: 1
+      use_openmp: false
+    # SLFとmeta.jsonの保存先。計算ケースごとに固有の絶対パスを指定する。
+    output:
+      directory: "/mnt/research-share/ResearchResults/taylor_green"
+      format: slf
+      precision: float64
+      write_initial: true
+      write_meta: true
+    storage:
+      raw_data_location: "/mnt/research-share/ResearchResults/taylor_green"

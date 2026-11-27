@@ -18,6 +18,7 @@ from yaml_support import load_yaml  # noqa: E402
 
 
 BUILTIN = SCRIPT_DIR / "environment_options.yaml"
+MULTICOMPONENT_DESIGNS = SCRIPT_DIR.parent / "legacy/RunEnvironment"
 
 
 class EnvironmentOptionTests(unittest.TestCase):
@@ -29,7 +30,7 @@ class EnvironmentOptionTests(unittest.TestCase):
         }
         for name, values in expected.items():
             with self.subTest(name=name):
-                design_path = SCRIPT_DIR / name
+                design_path = SCRIPT_DIR.parent / "legacy/RunEnvironment" / name
                 resolved, _ = resolve_design_options(
                     load_yaml(design_path), design_path, BUILTIN
                 )
@@ -53,7 +54,7 @@ class EnvironmentOptionTests(unittest.TestCase):
             },
         }
         resolved, state = resolve_design_options(
-            design, SCRIPT_DIR / "environment.gpe.yaml", BUILTIN
+            design, SCRIPT_DIR.parent / "legacy/RunEnvironment/environment.gpe.yaml", BUILTIN
         )
 
         self.assertEqual(
@@ -77,7 +78,7 @@ class EnvironmentOptionTests(unittest.TestCase):
         }
 
         resolved, state = resolve_design_options(
-            design, SCRIPT_DIR / "environment.gpe.yaml", BUILTIN
+            design, SCRIPT_DIR.parent / "legacy/RunEnvironment/environment.gpe.yaml", BUILTIN
         )
 
         self.assertEqual(resolved["model"]["name"], "gpe")
@@ -91,7 +92,7 @@ class EnvironmentOptionTests(unittest.TestCase):
             "model": {"name": "nse", "profile": "cpu_mpi"},
         }
         resolved, state = resolve_design_options(
-            design, SCRIPT_DIR / "environment.gpe.yaml", BUILTIN
+            design, SCRIPT_DIR.parent / "legacy/RunEnvironment/environment.gpe.yaml", BUILTIN
         )
 
         self.assertEqual(resolved, design)
@@ -176,7 +177,7 @@ class EnvironmentOptionTests(unittest.TestCase):
         }
         with self.assertRaises(OptionCatalogError):
             resolve_design_options(
-                design, SCRIPT_DIR / "environment.gpe.yaml", BUILTIN
+                design, SCRIPT_DIR.parent / "legacy/RunEnvironment/environment.gpe.yaml", BUILTIN
             )
 
     def test_single_gpu_uses_release_execution_without_parallel_count(self) -> None:
@@ -193,7 +194,7 @@ class EnvironmentOptionTests(unittest.TestCase):
             },
         }
         resolved, _ = resolve_design_options(
-            design, SCRIPT_DIR / "environment.gpe.yaml", BUILTIN
+            design, SCRIPT_DIR.parent / "legacy/RunEnvironment/environment.gpe.yaml", BUILTIN
         )
 
         self.assertEqual(resolved["model"]["name"], "gpe")
@@ -215,16 +216,14 @@ class EnvironmentOptionTests(unittest.TestCase):
             },
         }
         resolved, _ = resolve_design_options(
-            design, SCRIPT_DIR / "environment.nse.yaml", BUILTIN
+            design, SCRIPT_DIR.parent / "legacy/RunEnvironment/environment.nse.yaml", BUILTIN
         )
 
         self.assertEqual(resolved["model"]["name"], "nse")
         self.assertNotIn("processes", resolved["execution"])
 
     def test_stage_four_multicomponent_environment_resolves(self) -> None:
-        design_path = (
-            SCRIPT_DIR / "environment.nse_multicomponent.viscous.yaml"
-        )
+        design_path = MULTICOMPONENT_DESIGNS / "environment.nse_multicomponent.viscous.yaml"
         resolved, _ = resolve_design_options(
             load_yaml(design_path), design_path, BUILTIN
         )
@@ -244,9 +243,7 @@ class EnvironmentOptionTests(unittest.TestCase):
         self.assertFalse(resolved["parallel"]["use_cuda"])
 
     def test_stage_five_multicomponent_environment_resolves(self) -> None:
-        design_path = (
-            SCRIPT_DIR / "environment.nse_multicomponent.reactor.yaml"
-        )
+        design_path = MULTICOMPONENT_DESIGNS / "environment.nse_multicomponent.reactor.yaml"
         resolved, _ = resolve_design_options(
             load_yaml(design_path), design_path, BUILTIN
         )
@@ -261,9 +258,7 @@ class EnvironmentOptionTests(unittest.TestCase):
         self.assertFalse(resolved["parallel"]["use_cuda"])
 
     def test_stage_six_multicomponent_environment_resolves(self) -> None:
-        design_path = (
-            SCRIPT_DIR / "environment.nse_multicomponent.reactive.yaml"
-        )
+        design_path = MULTICOMPONENT_DESIGNS / "environment.nse_multicomponent.reactive.yaml"
         resolved, _ = resolve_design_options(
             load_yaml(design_path), design_path, BUILTIN
         )
@@ -279,7 +274,7 @@ class EnvironmentOptionTests(unittest.TestCase):
 
     def test_stage_seven_multicomponent_environment_resolves(self) -> None:
         design_path = (
-            SCRIPT_DIR
+            MULTICOMPONENT_DESIGNS
             / "environment.nse_multicomponent.reactive_boundaries.yaml"
         )
         resolved, _ = resolve_design_options(

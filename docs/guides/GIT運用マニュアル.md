@@ -1,36 +1,38 @@
 # FrameWork Git運用マニュアル
 
-更新日: 2026年11月9日
-対象: `chanken0901/framework`の管理者、教員、共同開発者、学生開発者  
-運用形態: ScriptLibrary・SolverLibrary統合モノレポ
+- 更新日：2026年11月25日
+- 対象：FrameWorkで計算を始める学生と、GitHubで共同開発する学生・教員
+- 運用形態：ScriptLibrary・SolverLibrary統合モノレポ
 
 > 本書は2026年8月19日のモノレポ移行後の運用を定義します。旧版に記載されていた`ScriptLibrary`と`SolverLibrary`の個別clone、個別sync、個別snapshotは現行運用では使用しません。
 
-> コマンド表記: GitコマンドはWindowsとLinuxで共通です。ディレクトリ移動、Python、パス表記などOS固有の操作はWindows（PowerShell）とLinux（bash）を併記します。共通の対応表は[`docs/WINDOWS_LINUX_COMMANDS.md`](../WINDOWS_LINUX_COMMANDS.md)を参照してください。
+> コマンド表記: 共通コマンド欄（`console`）はWindowsのPowerShellとLinuxのbashでそのまま実行できます。ディレクトリ移動、Python、パス表記などOS固有の操作はWindows（PowerShell）とLinux（bash）を併記します。共通の対応表は[`docs/WINDOWS_LINUX_COMMANDS.md`](../WINDOWS_LINUX_COMMANDS.md)を参照してください。
 
-## 1. 目的
+## 1. はじめに
 
-初回の操作は[学生向け手順書](学生向け_FrameWork導入・Git開発手順書.md)、
-端末・ファイル操作は[操作の基本](README.md)から始めてください。
-本書の第11・12・18章は主に管理者向けです。学生が初回にタグ作成やGitHub設定変更を行う必要はありません。
+学生はまず、次のうち自分の目的に合う手順を選びます。端末や作業フォルダーの開き方は[操作の基本](README.md)を参照してください。
+
+| 目的 | 最初にすること |
+|---|---|
+| 計算だけ行う | 教員が指定した配布タグまたはコミットを取得する。[計算利用者向けの取得手順](学生向け_FrameWork導入・Git開発手順書.md#5-計算利用者-安定版をクローンする) |
+| 改修・文書修正を提案する | 自分のGitHubアカウントへforkし、PCにクローンする。[6章](#6-開発方式)から始める |
+| 書き込み権限を持って共同開発する | 教員が案内した場合に公式リポジトリを直接クローンし、作業ブランチからPull Requestを出す。[6.2節](#62-公式リポジトリ直接方式)を参照する |
+
+標準の流れは「公式の更新を取り込む → 作業ブランチを作る → 変更とテストを確認する → コミット・pushする → Pull Requestを出す」です。初回画面の詳しい操作は[学生向け導入・Git開発手順書](学生向け_FrameWork導入・Git開発手順書.md)、日々の操作は本書の[7章](#7-標準変更フロー)を参照してください。タグの発行、保護設定、リリース作業は管理者が扱います（11・12・18章）。
+
+### 1.1 Gitを準備する
+
+- **Windows**　[Git for Windowsの公式ページ](https://git-scm.com/install/windows)から端末の種類に合うインストーラー（通常はx64、ARM端末はARM64）を取得します。セットアップでは、PowerShellからGitを使える選択肢と、HTTPS認証に使うGit Credential Manager（GCM）を選びます。
+- **更新**　Git for Windowsの標準インストーラーで導入済みなら、PowerShellで `git update-git-for-windows` を実行して案内に従えます。インストーラーから更新する場合は、同じ公式ページの最新安定版を使用します。[Git for Windowsの更新方法](https://gitforwindows.org/faq.html#how-do-i-update-git-for-windows-upon-new-releases)
+- **Linux**　使っているディストリビューションのパッケージ管理ツールでGitを導入・更新します。大学の共用サーバーでは管理者の案内に従ってください。[LinuxのGit導入](https://git-scm.com/install/linux)
+
+インストールや更新の後にPowerShellまたはbashを開き直し、`git --version` を実行します。Windowsで更新前のバージョンが表示される場合は `where.exe git`、Linuxでは `command -v git` で使用中の実行ファイルを確認します。Windows版は2026年11月25日の確認時点で2.56.1です。導入時は公式ページの最新安定版を確認してください。
+
+GitとGitHubは別の役割を持ちます。GitはPCで変更履歴を管理し、GitHubは共有先とレビューの場になります。`commit` はPC内に履歴を残す操作、`push` はコミットを共有先へ送る操作です。Pull Request（PR）は変更の取り込みを依頼する際に作成します。
 
 ![fork方式でPCとGitHubの間を変更が移動する流れ](images/git-fork.png)
 
-これはfork方式の図です。`origin`と`upstream`は接続先に付ける名前で、フォルダ名ではありません。
-公式を直接クローンする方式では`origin`が公式を指します。`git remote -v`で自分の方式を確認してください。
-
-本書は、研究用FrameWorkのソース、設定、テスト、文書を1つのGitHubリポジトリで安全に共同開発するための標準運用を定めます。
-
-目的は次のとおりです。
-
-- ScriptLibraryとSolverLibraryを整合した1つの版として管理する
-- 学生を含む複数開発者の変更をPull Requestでレビューする
-- 再現可能な計算版をtagで固定する
-- ソースコードと計算データを分離する
-- 誤操作、履歴分岐、force push、大容量ファイル混入を防ぐ
-- Windows、Linux、計算サーバー間で同じ履歴を共有する
-
-学生の初回導入と日常操作は`学生向け_FrameWork導入・Git開発手順書.md`を参照してください。本書は全体設計、権限、レビュー、リリース、例外対応を扱います。
+図の `origin` と `upstream` は接続先に付ける名前です。fork方式では `origin` が自分のfork、`upstream` が公式です。公式を直接クローンした場合は `origin` が公式を指します。送信前は `git remote -v` で接続先を確認します。
 
 ## 2. 現行の正本とリポジトリ境界
 
@@ -164,6 +166,8 @@ docs/yamada-student-guide
 
 ### 6.1 fork方式（学生の標準）
 
+GitHubにログインし、公式リポジトリのページで **Fork** → **Create fork** を選びます。自分のアカウントに作成されたリポジトリを開いて **Code** → **HTTPS** のURLをコピーします。以下の `YOUR_GITHUB_ID` は自分のIDに置き換えます。例では計算用と区別するため、開発用フォルダーを `FrameWork-dev` としています。終わったコマンドの表示を確認し、次の行へ進みます。
+
 ```text
 公式 upstream/main
         ↑ Pull Request
@@ -175,8 +179,8 @@ docs/yamada-student-guide
 初回設定:
 
 ```powershell
-git clone https://github.com/YOUR_GITHUB_ID/framework.git FrameWork
-Set-Location .\FrameWork
+git clone https://github.com/YOUR_GITHUB_ID/framework.git FrameWork-dev
+Set-Location .\FrameWork-dev
 git remote add upstream https://github.com/chanken0901/framework.git
 git remote -v
 ```
@@ -184,81 +188,79 @@ git remote -v
 Linux（bash）:
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_ID/framework.git FrameWork
-cd FrameWork
+git clone https://github.com/YOUR_GITHUB_ID/framework.git FrameWork-dev
+cd FrameWork-dev
 git remote add upstream https://github.com/chanken0901/framework.git
 git remote -v
 ```
+
+`git remote -v` で `origin` に自分のfork、`upstream` に `chanken0901/framework` が表示されれば、接続設定は完了です。すでに `upstream` がある場合は、追加を繰り返す前に `git remote get-url upstream` で接続先を確認します。
 
 ### 6.2 公式リポジトリ直接方式
 
 管理者が書き込み権限を付与した共同開発者だけが使用します。
 
-```powershell
+```console
 git clone https://github.com/chanken0901/framework.git FrameWork
 ```
 
-この場合も作業ブランチとPull Requestを必須とします。
+この場合も作業ブランチとPull Requestを使います。クローン先を開き、`git remote -v` で `origin` が公式を指すことを確認します。
+
+### 6.3 コミットの名前とHTTPS認証を準備する
+
+初回はクローンしたFrameWorkのフォルダーで、コミットに記録する名前とメールアドレスを設定します。例の名前とアドレスは自分のものへ置き換えます。`--local` はこのクローンだけに適用されます。
+
+```console
+git config --local user.name "Your Name"
+git config --local user.email "your-address@example.com"
+git config --get user.name
+git config --get user.email
+```
+
+アドレスを公開したくない場合は、GitHubの **Settings → Emails** に表示される自分の `noreply` アドレスを使えます。名前とアドレスはコミットに残る情報です。[コミット用メールの設定](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address)
+
+初回pushなどで認証が必要になると、WindowsではGCMがブラウザーでのGitHubログインを案内します。forkを作ったアカウントでログインし、求められた場合は二要素認証を完了します。GitHubのアカウントパスワードはGitコマンドのHTTPS認証には使えません。トークン等をURL、コマンド履歴、相談メッセージに貼り付けないでください。[GitHubのHTTPS認証](https://docs.github.com/en/get-started/git-basics/caching-your-github-credentials-in-git)
 
 ## 7. 標準変更フロー
 
 ### 7.1 開始前確認
 
-以下は1行ずつ実行します。`git status`で`working tree clean`を確認できなければ、
-後続の`switch`や`merge`へ進まず第15.1節を確認します。
+開発用にクローンしたフォルダーの直下をPowerShell、bash、またはVS Codeの統合ターミナルで開き、まず `git status` と `git remote -v` を実行します。変更が残っていれば[15.1節](#151-working-treeがcleanでない)を確認します。接続先が6章の想定と一致してから、該当する手順だけを1行ずつ実行します。途中でエラーが出たら後続のコマンドへ進まず、表示を確認します。
 
-fork方式:
+**fork方式**
 
-```powershell
-Set-Location C:\Research\FrameWork
-git status
+```console
 git fetch upstream --prune
 git switch main
 git merge --ff-only upstream/main
-git push origin main
+git log --oneline upstream/main..main
 ```
 
-Linux（bash）:
+最後のコマンドに表示されるのは、公式の `main` にないローカル `main` のコミットです。空なら、次の節へ進みます。表示があれば、内容を残したまま[15.2節](#152-pullがfast-forwardできない)を確認します。fork側の `origin/main` が古いと、`git status` に `ahead` と出る場合があります。この手順では公式の `upstream/main` と比較する最後のコマンドを使います。
 
-```bash
-cd "$HOME/Research/FrameWork"
-git status
-git fetch upstream --prune
+**公式リポジトリ直接方式**
+
+```console
+git fetch origin --prune
 git switch main
-git merge --ff-only upstream/main
-git push origin main
+git merge --ff-only origin/main
+git log --oneline origin/main..main
 ```
 
-公式リポジトリ直接方式:
-
-```powershell
-Set-Location C:\Research\FrameWork
-git status
-git switch main
-git pull --ff-only origin main
-```
-
-Linux（bash）:
-
-```bash
-cd "$HOME/Research/FrameWork"
-git status
-git switch main
-git pull --ff-only origin main
-```
-
-作業ツリーに変更がある場合、pullやmergeを続けません。変更をコミット、一時退避、または意図を確認して個別に整理します。
+最後のコマンドが空なら次の節へ進みます。`--ff-only` は、履歴が枝分かれしたときに自動でマージコミットを作らず停止する指定です。
 
 ### 7.2 ブランチ作成
 
-```powershell
-git switch -c fix/github-id-topic
+```console
+git switch -c docs/github-id-update-guide
 git branch --show-current
 ```
 
+`github-id` の部分を自分のGitHub IDに置き換えます。表示されたブランチ名を確認してからファイルを編集します。
+
 ### 7.3 編集と差分確認
 
-```powershell
+```console
 git status --short
 git diff --stat
 git diff
@@ -290,9 +292,9 @@ NSE、GPE、CUDA、MPI、OpenMPの変更では、使用したプロファイル�
 
 ### 7.5 ステージ
 
-変更ファイルを明示します。
+`git status --short` で変更ファイル名を確認し、`path/to/source` と `path/to/test` は今回の実際のファイルパスに置き換えます。どちらか1ファイルだけの変更なら、その1ファイルだけ指定します。
 
-```powershell
+```console
 git add -- path/to/source path/to/test
 git diff --cached --stat
 git diff --cached
@@ -302,7 +304,7 @@ git diff --cached
 
 ### 7.6 コミット
 
-```powershell
+```console
 git commit -m "KEEP6の周期境界精度テストを追加"
 ```
 
@@ -314,28 +316,29 @@ git commit -m "KEEP6の周期境界精度テストを追加"
 
 ### 7.7 pushとPull Request
 
-```powershell
-$branch = git branch --show-current
-git push -u origin $branch
+次の2行で、現在のブランチが自分の作業ブランチであり、`origin` が自分のfork（直接方式の場合は書き込みを許可された公式リポジトリ）であることを確認します。
+
+```console
+git branch --show-current
+git remote -v
 ```
 
-Linux（bash）:
+ブランチ名が `main` でも空欄でもないことを確認したら、次を実行します。`HEAD` は現在のコミットを指し、この指定では現在のブランチを同じ名前で `origin` へ送ります。`-u` を付けると、同じ作業ブランチでの次回以降は `git push` で更新できます。
 
-```bash
-branch="$(git branch --show-current)"
-git push -u origin "$branch"
+```console
+git push -u origin HEAD
 ```
 
-Pull Requestのbaseは`chanken0901/framework`の`main`です。本文に次を記載します。
+GitHubで **Compare & pull request** を開きます。バナーが出ていなければ公式リポジトリの **Pull requests → New pull request** を開き、fork方式では **compare across forks** を選びます。次の接続先とブランチを確認してから、差分と説明を確認し、**Create pull request** を押します。
 
-- 変更概要
-- 背景と目的
-- 実装上の重要点
-- 利用者・数値結果・互換性への影響
-- 実行したテストと結果
-- 未確認事項、既知の制約
+| 項目 | fork方式 | 公式リポジトリ直接方式 |
+|---|---|---|
+| base repository / base | `chanken0901/framework` の `main` | `chanken0901/framework` の `main` |
+| head repository / compare | 自分のforkの作業ブランチ | 公式リポジトリの作業ブランチ |
 
-開発途中はDraft、レビュー可能になった時点でReady for reviewへ変更します。
+Pull Requestの本文には、変更の目的、主な変更ファイル、利用者・数値結果・互換性への影響、実行したテストと結果、未確認事項を書きます。開発途中で共有する場合はDraftを選び、レビューを依頼できる状態になったら **Ready for review** にします。指摘に対応するときは同じ作業ブランチで修正・コミット・pushすると、同じPRが更新されます。
+
+公式資料　[フォークからPRを作る](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request-from-a-fork) ／ [PRを作る](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request)
 
 ## 8. Pull Requestの範囲
 
@@ -394,7 +397,7 @@ Pull Requestのbaseは`chanken0901/framework`の`main`です。本文に次を�
 
 tagは論文、発表、学生配布、再現計算で使用したソース版を固定します。通常開発は`main`、再現計算は指定tagを使用します。
 
-現在の最初の学生配布版:
+学生配布タグ名の例を示します。実際に使用するタグは教員に確認し、公式リポジトリのTags画面で存在を確認します。
 
 ```text
 v1.0.0-student
@@ -418,7 +421,7 @@ vMAJOR.MINOR.PATCH
 
 tag作成は管理者がcleanな新規cloneまたは確認済み`main`で行います。
 
-```powershell
+```console
 git switch main
 git pull --ff-only origin main
 git status
@@ -486,7 +489,7 @@ PC Aのclone → commit/push → GitHub → fetch/pull → PC Bのclone
 
 ### 15.1 working treeがcleanでない
 
-```powershell
+```console
 git status --short
 git diff
 git diff --cached
@@ -496,7 +499,7 @@ git diff --cached
 
 ### 15.2 pullがfast-forwardできない
 
-```powershell
+```console
 git status
 git log --oneline --graph --decorate --all -30
 git remote -v
@@ -509,14 +512,14 @@ git remote -v
 最初に`git branch --show-current`で作業ブランチ名を控えます。
 stashは編集途中の変更をPC内に一時保存する仕組みで、GitHubへのバックアップにはなりません。
 
-```powershell
+```console
 git stash push -u -m "同期前の一時退避"
 git stash list
 ```
 
 同期後、控えた元の作業ブランチへ`git switch`で戻ってから次を実行します。共有`main`へ変更を戻しません。
 
-```powershell
+```console
 git stash pop
 git status
 ```
@@ -527,7 +530,7 @@ git status
 
 push前でも、共有予定の履歴を書き換える前に担当者へ確認します。push済みコミットは原則としてrevertで打ち消します。
 
-```powershell
+```console
 git revert COMMIT_SHA
 git push
 ```
@@ -542,24 +545,28 @@ git push
 
 新たなpushを止め、管理者へ連絡します。共有履歴の削除はforce pushを伴う可能性があるため、個人判断で実行しません。
 
+### 15.7 認証エラーや書き込み拒否
+
+- `403`、`Permission denied`、`Repository not found` が出たら、`git remote -v` とブラウザーで開いているGitHubアカウントを確認します。fork方式のpush先は自分のforkです。非公開リポジトリの場合は、そのアカウントに閲覧権限があるか教員へ確認します。
+- `non-fast-forward` でpushできない場合は、別端末などから同じブランチに変更が送られていないか確認します。`git fetch origin` の後に `git status -sb` と `git branch -vv` を実行すると、追跡先が設定済みなら差が表示されます。共有履歴を書き換える前に、担当者と残す変更を確認します。
+- `not a git repository` が出るときは、開いているフォルダーを確認します。クローンしたFrameWork直下を開き直し、`git rev-parse --show-toplevel` でリポジトリルートが表示されることを確認します。
+
 ## 16. `detected dubious ownership`
 
-最初に、対象がローカルcloneか、NAS・別ユーザー所有コピーかを確認します。
+最初に、エラーに表示されたフォルダが自分のローカルクローンか、NASや別ユーザー所有のコピーかを確認します。
+
+教材の配布用コピーや所有者を確認できない共有フォルダーでは、まず自分のローカル作業フォルダーへクローンし直してください。アクセス元と所有者が確認済みで、自分が管理する作業コピーである場合に限り、対象フォルダーの正確なパスを登録します。
 
 ```powershell
-git rev-parse --show-toplevel
-```
-
-正しいローカルcloneであることを確認した場合だけ、その正確なパスを登録します。
-
-```powershell
-git config --global --add safe.directory C:/Research/FrameWork
+$frameworkRoot = Read-Host 'エラーに表示されたFrameWorkの絶対パス'
+git config --global --add safe.directory ($frameworkRoot.Replace('\', '/'))
 ```
 
 Linux（bash）:
 
 ```bash
-git config --global --add safe.directory "$HOME/Research/FrameWork"
+read -r -p 'エラーに表示されたFrameWorkの絶対パス: ' framework_root
+git config --global --add safe.directory "$framework_root"
 ```
 
 `safe.directory "*"`は使用しません。
@@ -603,91 +610,19 @@ git config --global --add safe.directory "$HOME/Research/FrameWork"
 - 秘密情報、計算結果、ビルド生成物のコミット
 - 既存tagの付け替え
 
-## 20. 標準コマンド一覧
+## 20. 作業前とマージ後に確認すること
 
-fork開発者:
+| タイミング | fork方式 | 公式リポジトリ直接方式 |
+|---|---|---|
+| 作業を始める | 公式 `upstream/main` を取り込み、作業ブランチを作る | 公式 `origin/main` を取り込み、作業ブランチを作る |
+| PRを出す | 確認した作業ブランチを自分のforkへpushし、公式 `main` 宛てにPRを作る | 確認した作業ブランチを公式にpushし、公式 `main` 宛てにPRを作る |
+| PRがマージされた | 7.1節のfork方式を実行し、公式 `upstream/main` からローカル `main` を更新する | 7.1節の直接方式を実行し、公式 `origin/main` からローカル `main` を更新する |
 
-```powershell
-git status
-git fetch upstream --prune
-git switch main
-git merge --ff-only upstream/main
-git push origin main
-git switch -c feature/github-id-topic
-
-# 編集・テスト
-
-git status --short
-git diff
-git add -- path/to/file
-git diff --cached
-git commit -m "具体的な変更内容"
-$branch = git branch --show-current
-git push -u origin $branch
-```
-
-Linux（bash）:
-
-```bash
-cd "$HOME/Research/FrameWork"
-git status
-git fetch upstream --prune
-git switch main
-git merge --ff-only upstream/main
-git push origin main
-git switch -c feature/github-id-topic
-
-# 編集・テスト
-
-git status --short
-git diff
-git add -- path/to/file
-git diff --cached
-git commit -m "具体的な変更内容"
-branch="$(git branch --show-current)"
-git push -u origin "$branch"
-```
-
-公式リポジトリ直接開発者:
-
-```powershell
-git status
-git switch main
-git pull --ff-only origin main
-git switch -c fix/github-id-topic
-
-# 編集・テスト・コミット
-
-$branch = git branch --show-current
-git push -u origin $branch
-```
-
-Linux（bash）:
-
-```bash
-cd "$HOME/Research/FrameWork"
-git status
-git switch main
-git pull --ff-only origin main
-git switch -c fix/github-id-topic
-
-# 編集・テスト・コミット
-
-branch="$(git branch --show-current)"
-git push -u origin "$branch"
-```
-
-マージ後:
-
-```powershell
-git switch main
-git pull --ff-only origin main
-git branch -d BRANCH_NAME
-```
+作業ブランチの削除は任意です。GitHub上でPRが**マージ済み**であることと、作業ブランチに未送信のコミットや保存していない作業がないことを確認します。通常の削除で、Squash and mergeによるコミットIDの違いなどから `git branch -d` が拒否されることがあります。その場合はブランチを残し、必要に応じて担当者に確認します。
 
 ## 21. 相談時に必要な情報
 
-```powershell
+```console
 git status
 git branch -vv
 git remote -v
@@ -699,8 +634,9 @@ git --version
 
 ## 22. 公式参考資料
 
-- Git公式: `https://git-scm.com/`
-- GitHub clone手順: `https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository`
-- GitHub fork手順: `https://docs.github.com/en/pull-requests/how-tos/work-with-forks/fork-a-repo`
-- GitHub認証: `https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github`
-- GitHub ruleset: `https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets`
+- [Git for Windowsの入手先](https://git-scm.com/install/windows)
+- [GitHubリポジトリをクローンする](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository)
+- [GitHubリポジトリをフォークする](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/fork-a-repo)
+- [GitHubの認証にGCMを使う](https://docs.github.com/en/get-started/git-basics/caching-your-github-credentials-in-git)
+- [Gitのpushコマンド](https://git-scm.com/docs/git-push)
+- [GitHubのルールセット](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)

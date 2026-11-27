@@ -28,6 +28,7 @@ from environment_options import (
     catalog_as_json,
     catalog_as_text,
     load_option_catalogs,
+    merge_mappings,
     resolve_design_options,
     validate_design_selections,
 )
@@ -43,7 +44,8 @@ from environment_replacement import existing_case, preserve_case_data, install_e
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-DEFAULT_DESIGN = SCRIPT_DIR / "environment.gpe.yaml"
+DEFAULT_DESIGN = SCRIPT_DIR / "environment.yaml"
+LEGACY_DESIGN_DIR = SCRIPT_DIR.parent / "legacy" / "RunEnvironment"
 DEFAULT_OPTION_CATALOG = SCRIPT_DIR / "environment_options.yaml"
 GENERATED_MARKER = ".generated_run_environment.json"
 FORTRAN_SUFFIXES = {".f90", ".f95", ".f03", ".f08"}
@@ -944,6 +946,7 @@ def _create_case(
     cases_root.mkdir(parents=True, exist_ok=True)
     create = bool(case_cfg.get("create", True))
     extension_templates = _extension_templates(case_cfg)
+    inline_settings = case_cfg.get("settings") if simulation is not None and preserved_case_id is None else None
     if preserved_case_id is not None:
         case_id = preserved_case_id
     elif create:
@@ -997,8 +1000,13 @@ def _create_case(
                     f"templates/extensions/{name}.yaml=config/{name}.yaml",
                 ]
             )
-        result = subprocess.run(command, cwd=str(temporary), check=False)
+        result = subprocess.run(command, cwd=str(temporary), check=False,
+                                capture_output=inline_settings is not None, text=True)
         if result.returncode != 0:
+            if result.stdout:
+                print(result.stdout, file=sys.stderr, end="")
+            if result.stderr:
+                print(result.stderr, file=sys.stderr, end="")
             raise EnvironmentError("SetupCase/create_case_from_template.py failed")
         (temporary / ".case_index.build.csv").unlink(missing_ok=True)
         case_id = _resolve_case_id(before, cases_root)
@@ -1029,12 +1037,21 @@ def _create_case(
 
     case_path = cases_root / case_id / "case.yaml"
     if simulation is not None and preserved_case_id is None:
-        case_path.write_text(dump_case_yaml(scenario_case(load_yaml(case_path), simulation)), encoding="utf-8")
-        if simulation["fluctuating_hydrodynamics"]:
+        document = scenario_case(load_yaml(case_path), simulation)
+        if simulation.get("fluctuating_hydrodynamics"):
             extension_path = case_path.parent / "config/fluctuating_hydrodynamics.yaml"
             extension = load_yaml(extension_path)
             extension["config"]["boltzmann_number"] = REQUIRED
-            extension_path.write_text(dump_case_yaml(extension), encoding="utf-8")
+            if inline_settings is None:
+                extension_path.write_text(dump_case_yaml(extension), encoding="utf-8")
+            else:
+                # Keep the generated case standalone when the design sets its conditions inline.
+                document.pop("extensions")
+                document["physics"]["fluctuating_hydrodynamics"] = extension["config"]
+                extension_path.unlink()
+        if inline_settings is not None:
+            document = merge_mappings(document, inline_settings)
+        case_path.write_text(dump_case_yaml(document), encoding="utf-8")
     elif create and model == "nse" and preserved_case_id is None:
         # Keep the staged, fully documented template for switching features.
         # Imported cases are deliberately left untouched.
@@ -1062,6 +1079,9 @@ def _create_case(
         raise EnvironmentError(str(exc)) from exc
     pending = required_paths(case_document)
     if pending:
+        if inline_settings is not None:
+            missing = ", ".join(f"case.settings.{name}" for name in pending)
+            raise EnvironmentError("complete the environment design before generation: " + missing)
         print("[DRAFT] Edit case.yaml before --prepare: " + ", ".join(pending))
         return case_id, str(local_manifest.get("input", {}).get("default_name", "input.dat"))
     input_name, input_text = render_case_input(
@@ -1102,21 +1122,56 @@ def _create_archive(
     return Path(archive)
 
 
+def _design_path(design: str | None) -> Path:
+    path = Path(design).resolve() if design else DEFAULT_DESIGN
+    if not path.exists() and (
+        path.parent == SCRIPT_DIR
+        or path.parent.parent == SCRIPT_DIR / "environment_templates"
+    ):
+        legacy = LEGACY_DESIGN_DIR / path.name
+        if legacy.is_file():
+            return legacy
+    return path
+
+
+def _apply_model_settings(design: dict[str, Any]) -> None:
+    models = _mapping(design.get("models", {}), "models")
+    unknown = set(models) - {"nse", "gpe"}
+    if unknown:
+        raise EnvironmentError(f"unknown model settings in models: {sorted(unknown)}")
+
+    model = _mapping(design.get("model", {}), "model")
+    model_name = str(model.get("name") or "").lower()
+    selected = _mapping(models.get(model_name, {}), f"models.{model_name}")
+    if set(selected) - {"simulation", "case"}:
+        raise EnvironmentError(f"models.{model_name} accepts only simulation and case")
+    for section, overrides in selected.items():
+        common = _mapping(design.get(section, {}), section)
+        design[section] = merge_mappings(common, _mapping(overrides, f"models.{model_name}.{section}"))
+
+
+def _validate_v2_case(design: dict[str, Any]) -> None:
+    allowed_case = {"id", "label", "description", "project_name", "data_root", "settings"}
+    case = _mapping(design.get("case", {}), "case")
+    if set(case) - allowed_case:
+        raise EnvironmentError("version 2 case accepts metadata and inline case.settings")
+    if "settings" in case:
+        settings = _mapping(case["settings"], "case.settings")
+        reserved = sorted(set(settings) & {"case_id", "schema_version", "extensions"})
+        if reserved:
+            raise EnvironmentError(f"case.settings cannot set generated fields or file references: {reserved}")
+    if set(design) & {"flow", "grid", "time", "physics", "numerics"}:
+        raise EnvironmentError("write numerical conditions under case.settings or in the generated case.yaml")
+
+
 def prepare(args: argparse.Namespace) -> Path:
-    design_path = (
-        Path(args.design).resolve() if args.design else DEFAULT_DESIGN.resolve()
-    )
+    design_path = _design_path(args.design)
     source_design = _mapping(load_yaml(design_path), "environment design")
-    if source_design.get("schema_version") not in (1, 2):
+    version = source_design.get("schema_version")
+    if version not in (1, 2):
         raise EnvironmentError("environment design.schema_version must be 1 or 2")
-    if source_design.get("schema_version") == 2:
-        if "case" in source_design.get("select", {}):
-            raise EnvironmentError("version 2 selects simulation.scenario, not select.case")
-        allowed_case = {"id", "label", "description", "project_name", "data_root"}
-        if set(source_design.get("case", {})) - allowed_case:
-            raise EnvironmentError("version 2 case accepts metadata only; numerical conditions belong in case.yaml")
-        if set(source_design) & {"flow", "grid", "time", "physics", "numerics"}:
-            raise EnvironmentError("numerical conditions belong in case.yaml, not the environment design")
+    if version == 2 and "case" in _mapping(source_design.get("select", {}), "select"):
+        raise EnvironmentError("version 2 selects simulation.scenario, not select.case")
     design, option_state = resolve_design_options(
         source_design, design_path, DEFAULT_OPTION_CATALOG
     )
@@ -1137,6 +1192,9 @@ def prepare(args: argparse.Namespace) -> Path:
         _mapping(design.setdefault("solver", {}), "solver")[
             "profile"
         ] = args.profile
+    if version == 2:
+        _apply_model_settings(design)
+        _validate_v2_case(design)
     validate_design_selections(design, option_state)
     simulation = validate_simulation(design)
     configure_case_source(design, simulation)
@@ -1301,12 +1359,22 @@ def prepare(args: argparse.Namespace) -> Path:
     )
 
     target_cfg = _mapping(design.get("target"), "target")
-    machine_relative = str(target_cfg.get("machine_profile") or "")
-    if not machine_relative:
-        raise EnvironmentError("target.machine_profile is required")
-    machine_path = _safe_source(
-        framework_root, machine_relative, "target.machine_profile"
-    )
+    machine_path = None
+    inline_machine = None
+    if "machine" in target_cfg:
+        if "machine_profile" in target_cfg:
+            raise EnvironmentError("use either target.machine or target.machine_profile")
+        inline_machine = _mapping(target_cfg["machine"], "target.machine")
+        if inline_machine.get("schema_version") != 1:
+            raise EnvironmentError("target.machine.schema_version must be 1")
+        _mapping(inline_machine.get("compiler"), "target.machine.compiler")
+    else:
+        machine_relative = str(target_cfg.get("machine_profile") or "")
+        if not machine_relative:
+            raise EnvironmentError("target.machine_profile or target.machine is required")
+        machine_path = _safe_source(
+            framework_root, machine_relative, "target.machine_profile"
+        )
     template_relative = str(case_cfg.get("template") or "")
     if bool(case_cfg.get("create", True)) and not template_relative:
         raise EnvironmentError("case.template is required when case.create is true")
@@ -1332,6 +1400,13 @@ def prepare(args: argparse.Namespace) -> Path:
         print(f"  source:      {framework_root}")
         print(f"  destination: {output}")
         print(f"  case index:  {global_case_index}")
+        if inline_machine is not None:
+            print("  machine:     inline target.machine")
+        if simulation and mode != "update":
+            settings = case_cfg.get("settings", {})
+            output_settings = settings.get("output", {})
+            if isinstance(output_settings, dict) and output_settings.get("directory"):
+                print(f"  case output: {output_settings['directory']}")
         print(f"  operation:   {mode}")
         if replacing:
             print(f"  backup:      {output.parent / '.environment-backups'}")
@@ -1418,13 +1493,21 @@ def prepare(args: argparse.Namespace) -> Path:
                 framework_root,
                 "runtime_tool",
             )
-        _copy_file(
-            machine_path,
-            temporary / "config" / "machine.yaml",
-            source_records,
-            framework_root,
-            "machine_profile",
-        )
+        machine_destination = temporary / "config" / "machine.yaml"
+        if machine_path is not None:
+            _copy_file(
+                machine_path, machine_destination, source_records,
+                framework_root, "machine_profile",
+            )
+        else:
+            _write_json(machine_destination, inline_machine)
+            source_records.append({
+                "category": "machine_profile",
+                "source": "environment.source.yaml#target.machine",
+                "destination": machine_destination.relative_to(temporary).as_posix(),
+                "size": machine_destination.stat().st_size,
+                "sha256": _sha256(machine_destination),
+            })
         if bool(case_cfg.get("create", True)):
             template_path = _safe_source(
                 framework_root, template_relative, "case.template"
@@ -1632,12 +1715,10 @@ def prepare(args: argparse.Namespace) -> Path:
 
 
 def list_options(args: argparse.Namespace) -> None:
-    design_path = (
-        Path(args.design).resolve() if args.design else DEFAULT_DESIGN.resolve()
-    )
+    design_path = _design_path(args.design)
     design = _mapping(load_yaml(design_path), "environment design")
-    if design.get("schema_version") != 1:
-        raise EnvironmentError("environment design.schema_version must be 1")
+    if design.get("schema_version") not in (1, 2):
+        raise EnvironmentError("environment design.schema_version must be 1 or 2")
     catalog = load_option_catalogs(
         design, design_path, DEFAULT_OPTION_CATALOG
     )

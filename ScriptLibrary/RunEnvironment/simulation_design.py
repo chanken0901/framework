@@ -1,4 +1,4 @@
-"""Version-2 environment choices; numerical conditions belong to case.yaml."""
+"""Resolve version-2 scenario choices and construct a solver case."""
 
 import copy
 import json
@@ -6,6 +6,7 @@ import json
 from case_placeholders import REQUIRED
 
 
+GPE_SCENARIO = "quantum_taylor_green"
 SCENARIOS = (
     "taylor_green", "hit", "uniform_flow", "imported_turbulence",
     "shock_turbulence_interaction", "shock_tube_turbulence_interaction",
@@ -27,8 +28,16 @@ def validate_simulation(design):
         if "simulation" in design:
             raise ValueError("simulation requires schema_version: 2")
         return None
-    if design.get("model", {}).get("name") != "nse":
-        raise ValueError("schema_version: 2 scenarios currently support model: nse; use version 1 for other models")
+    model = str(design.get("model", {}).get("name") or "").lower()
+    if model == "gpe":
+        simulation = design.get("simulation", {})
+        if not isinstance(simulation, dict) or set(simulation) - {"scenario"}:
+            raise ValueError("GPE simulation accepts only simulation.scenario")
+        if simulation.get("scenario", GPE_SCENARIO) != GPE_SCENARIO:
+            raise ValueError(f"GPE simulation.scenario must be {GPE_SCENARIO}")
+        return {"scenario": GPE_SCENARIO}
+    if model != "nse":
+        raise ValueError("schema_version: 2 requires model.name: nse or gpe")
     simulation = design.get("simulation")
     if not isinstance(simulation, dict) or "scenario" not in simulation:
         raise ValueError("schema_version: 2 requires simulation.scenario")
@@ -59,8 +68,8 @@ def validate_simulation(design):
     ):
         raise ValueError("watanabe2021 generation requires KEEP6/CENTRAL6 without fluctuating hydrodynamics")
     if result["fluctuating_hydrodynamics"]:
-        if result["viscosity"] != "constant":
-            raise ValueError("fluctuating hydrodynamics requires constant viscosity")
+        if result["viscosity"] == "inviscid":
+            raise ValueError("fluctuating hydrodynamics requires viscous transport")
         if scenario not in {"taylor_green", "hit", "uniform_flow"}:
             raise ValueError("this scenario is not supported by the fluctuating-hydrodynamics generator")
     return result
@@ -73,7 +82,10 @@ def configure_case_source(design, simulation):
     case = design.setdefault("case", {})
     case["create"] = True
     prefix = "ScriptLibrary/RunEnvironment/case_templates/"
-    if simulation["fluctuating_hydrodynamics"]:
+    if simulation["scenario"] == GPE_SCENARIO:
+        case["template"] = prefix + "gpe_quantum_taylor_green.yaml"
+        case["extension_templates"] = {}
+    elif simulation["fluctuating_hydrodynamics"]:
         case["template"] = prefix + "nse_fluctuating.yaml"
         case["extension_templates"] = {
             "fluctuating_hydrodynamics": prefix + "extensions/fluctuating_hydrodynamics.yaml"}
@@ -86,6 +98,12 @@ def scenario_case(base, simulation):
     """Materialize only the selected features, with conspicuous mandatory inputs."""
     case = copy.deepcopy(base)
     scenario = simulation["scenario"]
+    for key in ("nx", "ny", "nz", "x_min", "x_max", "y_min", "y_max", "z_min", "z_max"):
+        case["grid"][key] = REQUIRED
+    if scenario == GPE_SCENARIO:
+        for key in ("dt", "t_max", "nsteps"):
+            case["time"][key] = REQUIRED
+        return case
     branches = {
         "taylor_green": ("taylor_green",), "hit": ("hit",), "uniform_flow": (),
         "imported_turbulence": ("imported_turbulence",),
@@ -123,8 +141,6 @@ def scenario_case(base, simulation):
         boundary["reference_states"] = {reference: {"source": f"shock_tube.{reference}" if "shock_tube" in flow else f"planar_shock.{reference}"}}
         if "planar_shock" in flow:
             boundary["reference_states"]["downstream"] = {"source": "planar_shock.downstream"}
-    for key in ("nx", "ny", "nz", "x_min", "x_max", "y_min", "y_max", "z_min", "z_max"):
-        case["grid"][key] = REQUIRED
     if simulation["grid"] == "sinh":
         case["grid"]["mapping"] = {"type": "sinh", "strength": [REQUIRED, REQUIRED, REQUIRED]}
     for key in ("cfl", "t_max", "nsteps"):

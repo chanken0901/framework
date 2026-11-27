@@ -73,11 +73,11 @@ def _catalog_path(value: str, design_path: Path) -> Path:
     return path.resolve()
 
 
-def _deep_merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
+def merge_mappings(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
     result = copy.deepcopy(base)
     for key, value in overlay.items():
         if isinstance(value, dict) and isinstance(result.get(key), dict):
-            result[key] = _deep_merge(result[key], value)
+            result[key] = merge_mappings(result[key], value)
         else:
             result[key] = copy.deepcopy(value)
     return result
@@ -188,8 +188,16 @@ def resolve_design_options(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Resolve selected catalog entries, then apply inline section overrides."""
 
-    catalog = load_option_catalogs(design, design_path, builtin_path)
     select = _mapping(design.get("select", {}), "select")
+    if (design.get("schema_version") == 2 and not select
+            and not _sequence(design.get("option_catalogs"), "option_catalogs")):
+        return copy.deepcopy(design), {
+            "catalogs": [],
+            "selections": {},
+            "options": {category: {} for category in OPTION_CATEGORIES},
+        }
+
+    catalog = load_option_catalogs(design, design_path, builtin_path)
     unknown = sorted(set(select) - set(OPTION_CATEGORIES))
     if unknown:
         raise OptionCatalogError(f"select has unsupported categories: {unknown}")
@@ -218,7 +226,7 @@ def resolve_design_options(
         if inline is None:
             inline = {}
         inline_mapping = _mapping(inline, category)
-        resolved[category] = _deep_merge(option["values"], inline_mapping)
+        resolved[category] = merge_mappings(option["values"], inline_mapping)
         selections[category] = {
             "id": option_id,
             "catalog_id": option["catalog_id"],
@@ -237,7 +245,7 @@ def resolve_design_options(
                 "legacy select.model conflicts with solver.profile: "
                 f"{configured_profile!r} != {legacy_profile!r}"
             )
-        resolved["solver"] = _deep_merge(
+        resolved["solver"] = merge_mappings(
             {"profile": legacy_profile}, solver_mapping
         )
 

@@ -17,7 +17,6 @@ program test_sutherland
   if(mode=='invalid_ref') nse%viscosity_temperature_ref=0
   if(mode=='invalid_s') nse%sutherland_ratio=-1
   if(mode=='nan_s') nse%sutherland_ratio=ieee_value(0._dp,ieee_quiet_nan)
-  if(mode=='fh') nse%fh_enabled=.true.
   call validate_nse_transport(nse)
   ! WILL_FAIL must detect acceptance of an invalid configuration.
   if(len_trim(mode)>0) stop
@@ -86,5 +85,29 @@ program test_sutherland
   end do
   print *, 'Sutherland manufactured errors:',err
   if(min(err(1)/err(2),err(2)/err(3))<40) error stop 'Sutherland sixth-order convergence'
+  call check_fh_reservoir_dt
   print *, 'Sutherland transport tests passed'
+
+contains
+
+  subroutine check_fh_reservoir_dt
+    real(dp), parameter :: reference_temperature=4._dp
+    real(dp) :: state(-1:6,-1:6,-1:6,5),dt_periodic,dt_closed,dt_reservoir
+    sim%nx=4;sim%ny=4;sim%nz=4;sim%nghost=2
+    nse%fh_enabled=.true.
+    state=0
+    state(:,:,:,1)=1
+    state(:,:,:,5)=1/(nse%gamma-1)
+    call viscous_dt_limit(state,dt_periodic,sim,nse,1,4,1,4)
+    state(0,:,:,5)=8/(nse%gamma-1)
+    nse%boundary_face_type(1)='non_reflecting'
+    call viscous_dt_limit(state,dt_closed,sim,nse,1,4,1,4)
+    if(abs(dt_closed/dt_periodic-1)>1.e-12_dp) error stop 'inactive FH reservoir used ghost viscosity'
+    nse%fh_boundary_model(1)=1
+    nse%boundary_reference_p(1)=reference_temperature
+    nse%boundary_reference_rho(1)=1
+    call viscous_dt_limit(state,dt_reservoir,sim,nse,1,4,1,4)
+    if(abs(dt_periodic/dt_reservoir-nse%reynolds*nse_dynamic_viscosity(nse,reference_temperature))>1.e-12_dp) &
+      error stop 'FH reservoir reference viscosity missing from dt bound'
+  end subroutine check_fh_reservoir_dt
 end program

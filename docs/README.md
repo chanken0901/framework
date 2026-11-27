@@ -3,29 +3,38 @@
 初めて使う方は、[はじめてのFrameWork：読む順番とパソコン操作](guides/README.md)から始めてください。
 端末の開き方、コマンドの貼り付け方、設定ファイルの保存方法と、目的別の読む順番を図で説明しています。
 
-全体構成とライブラリ選択は[FrameWork README](../README.md)を参照する。
+ライブラリ構成と入口は[ソルバー一覧](../SolverLibrary/README.md)を参照してください。
 NSE／ReactingFlowの仕様本文は、各ライブラリ内で内容別フォルダに整理している。
 この一覧は共通運用資料とソルバー別索引をつなぐ入口であり、仕様本文を重複して置かない。
 
 ## 普段参照する手順書
+
+Git や GitHub が初めての場合は、[学生向け Git と GitHub の導入手順書](guides/学生向け_Git_GitHub導入手順書.md)から始めてください。
+
+- [学生向け Gemini と Google ドライブの導入手順書](guides/学生向け_Gemini_Googleドライブ導入手順書.md)
+
+### FrameWork の手順書
+
+初めて FrameWork を自分の GitHub で管理する場合は、[学生向け FrameWork の取得と個人 Git 管理手順書](guides/学生向け_FrameWorkの取得と個人Git管理手順書.md)から進めてください。
 
 - [PC別 開発環境の構築・ソフトウェア導入](guides/開発環境_構築・ソフトウェア導入手順書.md)
 - [コードを自分で拡張する開発手順書](guides/コード拡張_開発手順書.md)
 - [ライブラリ構成・保存場所の整理方針](development/REPOSITORY_LAYOUT.md)
 - [NSE用途別資料一覧](../SolverLibrary/NSE/docs/README.md)
 - [ReactingFlow用途別資料一覧](../SolverLibrary/ReactingFlow/docs/README.md)
-- [学生向け導入・Git開発](guides/学生向け_FrameWork導入・Git開発手順書.md)
-- [Git運用](guides/GIT運用マニュアル.md)
+- [FrameWork の計算利用と共同開発の詳細](guides/学生向け_FrameWork導入・Git開発手順書.md)
+- [FrameWork の Git 運用](guides/GIT運用マニュアル.md)
+- [共通設計書でGPE・NSEを選ぶ](../ScriptLibrary/RunEnvironment/ENVIRONMENT_V2.md#新規作成とケース編集)
 - [実行環境の生成・ビルド・実行](guides/外部実行環境_生成・ビルド・実行手順書.md)
 - [ParaView後処理](guides/後処理_ParaView可視化手順書.md)
 - [Windows／Linuxコマンド対応](WINDOWS_LINUX_COMMANDS.md)
 - [NSE仕様書](../SolverLibrary/NSE/docs/overview/NSE_SOLVER_SPECIFICATION.md)
 - [GPE仕様書](guides/GPE_GP3Dコード全体仕様書.md)
-- [実行環境の選択肢管理](../ScriptLibrary/RunEnvironment/ENVIRONMENT_OPTIONS.md)
+- [旧形式の実行環境選択肢](../ScriptLibrary/RunEnvironment/ENVIRONMENT_OPTIONS.md)
 
 ## 保管資料
 
-- `office/`：既存Word版7ファイル。内容は今回更新していないため、現行仕様はMarkdownとソースを確認する。
+- `office/`：Word版の詳細資料を保管しています。共通設計書から始める手順は[最新のMarkdown手順](../ScriptLibrary/RunEnvironment/ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。Word版の詳しいコマンド例には、作成時点の設計書の形式も掲載しています。
 - `tables/`：ストレージ試算と実行環境選択肢台帳。内容は変更していない。
 - `development/`：モノレポ移行記録。
 - ソルバー固有の詳細仕様・検証手順は各ソルバーの`docs/`に保持する。

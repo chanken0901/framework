@@ -20,7 +20,9 @@ ReactingFlowは専用CMake・実行入口を使用し、現段階で共通環境
 各入口と保存場所の区別は[リポジトリ整理方針](../docs/development/REPOSITORY_LAYOUT.md)を参照してください。
 
 1. `SolverLibrary`と`ScriptLibrary`をローカル`FrameWork`で編集する。
-2. `ScriptLibrary/RunEnvironment/environment.<model>.yaml`から外部実行環境を生成する。
+2. [RunEnvironmentの設計書](../ScriptLibrary/RunEnvironment/README.md)から外部実行環境を生成する。
+   標準のNSE・GPE設計書はRunEnvironment直下にあり、旧NSE多成分系列の設計書は
+   [旧設計書の保管場所](../ScriptLibrary/legacy/RunEnvironment/)にある。
 3. 生成環境の`case.yaml`を編集し、`tools/run_case.py`で入力生成、検証、ビルド、実行を行う。
 4. 確定した実装だけをローカル`FrameWork`とGitへ反映する。
 

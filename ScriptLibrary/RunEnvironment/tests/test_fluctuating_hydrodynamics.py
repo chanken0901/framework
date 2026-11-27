@@ -26,10 +26,14 @@ class FluctuatingTests(unittest.TestCase):
             "model": "landau_lifshitz", "boltzmann_number": 1.e-8, "seed": 42}
 
     def test_render(self):
-        for profile in ("cpu_mpi", "cuda_single", "cuda_mpi"):
-            text = render_nse(self.case, self.manifest, profile)
-            self.assertIn("fh_enabled = .true.", text)
-            self.assertIn("fh_seed = 42", text)
+        for model in ("constant", "sutherland"):
+            self.case["physics"]["nse"]["viscosity_model"] = model
+            for profile in ("cpu_mpi", "cuda_single", "cuda_mpi"):
+                with self.subTest(model=model, profile=profile):
+                    text = render_nse(self.case, self.manifest, profile)
+                    self.assertIn(f'viscosity_model = "{model}"', text)
+                    self.assertIn("fh_enabled = .true.", text)
+                    self.assertIn("fh_seed = 42", text)
 
     def test_mapped_convection_profiles_and_boundary_guard(self):
         for profile in ('cpu_mpi', 'cuda_single', 'cuda_mpi'):
@@ -177,7 +181,7 @@ class FluctuatingTests(unittest.TestCase):
         from prepare_environment import prepare
         from yaml_support import load_yaml
         script = Path(__file__).resolve().parents[1]
-        design_path = script / "environment.nse_fluctuating.cuda.yaml"
+        design_path = script.parent / "legacy/RunEnvironment/environment.nse_fluctuating.cuda.yaml"
         for use_mpi in (False, True):
             with self.subTest(use_mpi=use_mpi), tempfile.TemporaryDirectory() as directory:
                 design = load_yaml(design_path)
@@ -205,8 +209,9 @@ class FluctuatingTests(unittest.TestCase):
         from unittest.mock import patch
         from prepare_environment import prepare
         script = Path(__file__).resolve().parents[1]
+        design_path = script.parent / "legacy/RunEnvironment/environment.nse_fluctuating.yaml"
         with tempfile.TemporaryDirectory() as directory:
-            args = Namespace(design=str(script / "environment.nse_fluctuating.yaml"),
+            args = Namespace(design=str(design_path),
                 framework_root=str(script.parents[1]), output=str(Path(directory) / "llns"),
                 model=None, profile=None, case_id=None, overwrite=False, archive=False,
                 archive_format=None, dry_run=False)
