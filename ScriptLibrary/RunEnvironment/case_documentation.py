@@ -40,7 +40,7 @@ def write_case_documentation(
         sources[source] = relative or Path("reference") / source_relative
 
     for name in ("CASE_CONFIGURATION.md", "CASE_CONFIGURATION_EXAMPLES.md", "CASE_INDEX.md", "ENVIRONMENT_V2.md"):
-        add(common / name, Path(name))
+        add(common / "docs" / name, Path(name))
     template_root = common / "case_templates"
     for source in sorted(template_root.rglob("*.yaml")):
         add(source, Path("case_templates") / source.relative_to(template_root))

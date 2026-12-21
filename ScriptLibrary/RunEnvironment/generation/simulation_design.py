@@ -3,12 +3,12 @@
 import copy
 import json
 
-from case_placeholders import REQUIRED
+from case_support.case_placeholders import REQUIRED
 
 
-GPE_SCENARIO = "quantum_taylor_green"
+GPE_SCENARIOS = ("quantum_taylor_green", "smoothed_random_phase")
 SCENARIOS = (
-    "taylor_green", "hit", "uniform_flow", "imported_turbulence",
+    "taylor_green", "hit", "uniform_flow", "uniform_rest", "imported_turbulence",
     "shock_turbulence_interaction", "shock_tube_turbulence_interaction",
 )
 CHOICES = {
@@ -33,15 +33,16 @@ def validate_simulation(design):
         simulation = design.get("simulation", {})
         if not isinstance(simulation, dict) or set(simulation) - {"scenario"}:
             raise ValueError("GPE simulation accepts only simulation.scenario")
-        if simulation.get("scenario", GPE_SCENARIO) != GPE_SCENARIO:
-            raise ValueError(f"GPE simulation.scenario must be {GPE_SCENARIO}")
-        return {"scenario": GPE_SCENARIO}
+        scenario = simulation.get("scenario", "quantum_taylor_green")
+        if scenario not in GPE_SCENARIOS:
+            raise ValueError(f"GPE simulation.scenario must be one of {', '.join(GPE_SCENARIOS)}")
+        return {"scenario": scenario}
     if model != "nse":
         raise ValueError("schema_version: 2 requires model.name: nse or gpe")
     simulation = design.get("simulation")
     if not isinstance(simulation, dict) or "scenario" not in simulation:
         raise ValueError("schema_version: 2 requires simulation.scenario")
-    unknown = set(simulation) - set(CHOICES) - {"fluctuating_hydrodynamics"}
+    unknown = set(simulation) - set(CHOICES) - {"fluctuating_hydrodynamics", "hit_spectrum"}
     if unknown:
         raise ValueError("unknown simulation choices: " + ", ".join(sorted(unknown)) + "; numerical parameters belong in case.yaml")
     defaults = {"grid": "uniform", "viscosity": "sutherland", "forcing": "none",
@@ -54,10 +55,15 @@ def validate_simulation(design):
     if not isinstance(result["fluctuating_hydrodynamics"], bool):
         raise ValueError("simulation.fluctuating_hydrodynamics must be true or false")
     scenario = result["scenario"]
+    if "hit_spectrum" in result:
+        if scenario != "hit":
+            raise ValueError("simulation.hit_spectrum requires scenario: hit")
+        if result["hit_spectrum"] not in ("johnsen", "pope"):
+            raise ValueError("simulation.hit_spectrum must be johnsen or pope")
     if "shock" in scenario and result["convection"] not in {"weno5z_roe", "hybrid_keep6_weno5z"}:
         raise ValueError("shock scenarios require weno5z_roe or hybrid_keep6_weno5z")
-    if result["grid"] != "uniform" and scenario not in {"taylor_green", "uniform_flow"}:
-        raise ValueError("sinh grids support taylor_green and uniform_flow scenarios")
+    if result["grid"] != "uniform" and scenario not in {"taylor_green", "uniform_flow", "uniform_rest"}:
+        raise ValueError("sinh grids support taylor_green, uniform_flow and uniform_rest scenarios")
     if result["forcing"] != "none" and (result["grid"] != "uniform" or "shock" in scenario):
         raise ValueError("spectral forcing requires a uniform periodic scenario")
     if result["forcing"] == "watanabe2021" and result["viscosity"] == "inviscid":
@@ -70,7 +76,7 @@ def validate_simulation(design):
     if result["fluctuating_hydrodynamics"]:
         if result["viscosity"] == "inviscid":
             raise ValueError("fluctuating hydrodynamics requires viscous transport")
-        if scenario not in {"taylor_green", "hit", "uniform_flow"}:
+        if scenario not in {"taylor_green", "hit", "uniform_flow", "uniform_rest"}:
             raise ValueError("this scenario is not supported by the fluctuating-hydrodynamics generator")
     return result
 
@@ -82,8 +88,8 @@ def configure_case_source(design, simulation):
     case = design.setdefault("case", {})
     case["create"] = True
     prefix = "ScriptLibrary/RunEnvironment/case_templates/"
-    if simulation["scenario"] == GPE_SCENARIO:
-        case["template"] = prefix + "gpe_quantum_taylor_green.yaml"
+    if simulation["scenario"] in GPE_SCENARIOS:
+        case["template"] = prefix + f"gpe_{simulation['scenario']}.yaml"
         case["extension_templates"] = {}
     elif simulation["fluctuating_hydrodynamics"]:
         case["template"] = prefix + "nse_fluctuating.yaml"
@@ -98,14 +104,18 @@ def scenario_case(base, simulation):
     """Materialize only the selected features, with conspicuous mandatory inputs."""
     case = copy.deepcopy(base)
     scenario = simulation["scenario"]
+    if scenario == "smoothed_random_phase":
+        # The SRP_a benchmark supplies a complete grid and time integration.
+        return case
     for key in ("nx", "ny", "nz", "x_min", "x_max", "y_min", "y_max", "z_min", "z_max"):
         case["grid"][key] = REQUIRED
-    if scenario == GPE_SCENARIO:
+    if scenario == "quantum_taylor_green":
         for key in ("dt", "t_max", "nsteps"):
             case["time"][key] = REQUIRED
         return case
     branches = {
         "taylor_green": ("taylor_green",), "hit": ("hit",), "uniform_flow": (),
+        "uniform_rest": (),
         "imported_turbulence": ("imported_turbulence",),
         "shock_turbulence_interaction": ("imported_turbulence", "planar_shock"),
         "shock_tube_turbulence_interaction": ("imported_turbulence", "shock_tube"),
@@ -117,11 +127,15 @@ def scenario_case(base, simulation):
     if scenario == "hit":
         for key in ("turbulent_mach_number", "turbulent_reynolds_number"):
             flow["hit"][key] = REQUIRED
-        flow["hit"]["spectrum"].pop("pope", None)
+        # Keep both parameter blocks so users can switch spectrum in an existing case.
+        if "hit_spectrum" in simulation:
+            flow["hit"]["spectrum"]["type"] = simulation["hit_spectrum"]
     def state():
         return {"density": REQUIRED, "velocity": [0.0, 0.0, 0.0], "pressure": REQUIRED}
     if scenario == "uniform_flow":
         flow["uniform_state"] = state()
+    if scenario == "uniform_rest":
+        flow["uniform_state"] = {"density": 1.0, "pressure": 1.0}
     if "imported_turbulence" in flow:
         imported = flow["imported_turbulence"]
         imported.update(file=REQUIRED, x_start=REQUIRED, blend_cells=0)

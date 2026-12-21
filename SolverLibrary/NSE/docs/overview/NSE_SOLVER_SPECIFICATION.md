@@ -905,7 +905,7 @@ Reynolds応力、等方性誤差、積分スケール、散逸率、Taylor長、
 | CUDA実行制御 | `src/main/main_nse_cuda.f90` |
 | SLF出力 | `src/io/mod_slf_output.f90` |
 | case.yaml変換 | `ScriptLibrary/RunEnvironment/case_input.py` |
-| profile選択 | `ScriptLibrary/RunEnvironment/profile_selection.py` |
+| profile選択 | `ScriptLibrary/RunEnvironment/case_support/profile_selection.py` |
 
 ## 17. 仕様変更時の管理方針
 

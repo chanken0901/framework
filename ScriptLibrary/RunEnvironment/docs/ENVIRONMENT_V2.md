@@ -1,8 +1,8 @@
 # GPEとNSEの共通設計書 バージョン2
 
-更新日 2026-11-27
+更新日 2026-12-07
 
-新規の実行環境は、共通の[environment.yaml](environment.yaml)をコピーして作ります。設計書内の`model.name`に`nse`または`gpe`を指定します。WindowsとLinuxでも同じひな型を使い、計算機に合わせて`target.machine`を編集します。
+新規の実行環境は、共通の[environment.yaml](../environment.yaml)をコピーして作ります。設計書内の`model.name`に`nse`または`gpe`を指定します。WindowsとLinuxでも同じひな型を使い、`target.machine_profile` に機材設定ファイルのパスを書きます。
 
 ## 新規作成とケース編集
 
@@ -18,20 +18,41 @@ model:
 | 編集する項目 | 役割 |
 | --- | --- |
 | `model.name` | `nse` または `gpe` を選ぶ |
-| `source.framework_root` | ソースのコピー元となるFrameWorkフォルダ |
-| `destination.root` | 実行環境を置く親フォルダ。`auto_case_number: true` で `nse_caseNNNN` または `gpe_caseNNNN` を作る |
-| `destination.case_index` | 共通ケース台帳のCSVファイル |
-| `target.machine` | コンパイラ、MPIランチャー、ビルドツールの設定 |
+| `source.framework_root` | コピー元のFrameWorkフォルダのパス |
+| `destination.root`・`destination.case_index` | 実行環境の置き場と、ケース台帳CSVのパス |
+| `destination.auto_case_number`・`destination.directory_name` | 自動採番の有無と、指定する場合のフォルダ名 |
+| `target.machine_profile` | FrameWorkルートを基準にした機材設定ファイルのパス |
 | `parallel` | MPI、OpenMP、CUDAの選択。必要に応じてGPEのFFT分割方式も指定する |
 | `models.nse.simulation` ／ `models.gpe.simulation` | モデルごとの計算の種類。GPEの例は量子Taylor–Green渦 |
 
-保存先のパス例は、使う計算機からアクセスできる実際のパスに変更します。`source.framework_root` と `destination.root` の相対パスは設計書の場所を基準に解決します。`destination.root` は実行環境の置き場です。計算結果の置き場は生成後のケースで指定します。
+コピーした設計書の `source.framework_root` に実際のFrameWorkの絶対パスを書き、`destination.root` と `destination.case_index` に保存する場所を指定します。`source.framework_root` と `destination` に相対パスを書く場合、設計書の位置が基準です。`target.machine_profile` の相対パスはFrameWorkルートが基準です。実際の計算結果の保存先は生成後の `case.yaml` の `output.directory` で決めます。
 
 共通のケース情報は最上位の `case` に記入できます。選んだモデルの `models.<モデル>.case` に同じ項目がある場合はそちらが優先されます。`simulation` にも同じ優先順位を使います。
 
+### NSEのHITでPopeとハイブリッド流束を使う場合
+
+新規のケースは、`environment.yaml` の `model.name` を `nse` にし、既存の `models.nse.simulation` に次の項目を設定します。
+
+```yaml
+models:
+  nse:
+    simulation:
+      scenario: hit
+      hit_spectrum: pope
+      convection: hybrid_keep6_weno5z
+```
+
+生成したケースでは、Popeの積分長さは `flow.hit.spectrum.pope.integral_length`、流束の切替条件は `numerics.hybrid` で調整します。すでにあるHITケースで方式を変える場合は `case.yaml` の `flow.hit.spectrum.type` を `pope`、`numerics.convective_scheme` を `hybrid` に設定し、生成環境のルートで `python tools/run_case.py --prepare` を実行します。旧ケースに `pope` 欄がなければ `spectrum` の下に `pope` と正の `integral_length` を追加します。センサーの記入例は[ケース設定の仕様](CASE_CONFIGURATION.md#4-編集と入力再生成)を参照してください。
+
+### GPEの平滑ランダム位相初期条件（SRP）
+
+`model.name: gpe` と `models.gpe.simulation.scenario: smoothed_random_phase` を選ぶと、論文のベンチマーク SRP_a のケースを生成します。`models.gpe.case.label` と `description` も研究用の名前に更新できます。初期密度は一様で、ランダム位相を与えた波動関数から直接実時間発展を始めます。波動関数の初期化時には渦がなく、発展の途中で渦が生成されます。[Kobayashi ほか、掲載版 §6.3・§7.3](https://doi.org/10.1016/j.cpc.2020.107579)
+
+このケースには周期領域 `[0, 2π)³`、128³ 格子、`alpha = 0.05`、`beta = 40`、時間刻み `1/1024`、8192ステップが設定されています。`physics.gpe.srp_coarse_points` は各軸の粗格子点数（4）、`srp_phase_amplitude` は粗格子位相の一様分布 `[-K, K]` の振幅（`K = 8π` rad）です。`random_seed` を変えると別の初期場を生成できます。テンプレートの乱数種は再現用に選んだ値です。[SRP_a ケース](../case_templates/gpe_smoothed_random_phase.yaml)
+
 ### Linuxの場合
 
-ひな型の `target.machine` は、LinuxでGNU FortranとシステムMPIを使う設定です。MPIを使うGPEの標準構成にはFFTWも用意します。[ソフトウェア導入手順](../../docs/guides/開発環境_構築・ソフトウェア導入手順書.md)を確認してください。
+既定の [linux_gnu_mpi](../../BuildSolver/machine_profiles/linux_gnu_mpi.yaml) は、LinuxでGNU FortranとシステムMPIを使う設定です。MPIを使うGPEの標準構成にはFFTWも用意します。[ソフトウェア導入手順](../../../docs/guides/開発環境_構築・ソフトウェア導入手順書.md)を確認してください。
 
 FrameWorkルートで実行します。`designs` は書き込み可能な設計書置き場に変更してください。
 
@@ -45,7 +66,7 @@ python3 ScriptLibrary/RunEnvironment/prepare_environment.py "$designs/environmen
 
 ### Windowsの場合
 
-同じひな型をコピーし、パスをWindowsの実際の場所に変更します。Ninja・gfortran・Microsoft MPIでビルドする例では、`target.machine` の `platform` を `windows`、`profile_id` を `windows_gnu_msmpi`、`compiler.fortran` を使用する `gfortran.exe` のパスに設定します。`mpi.provider` は `MSMPI`、`mpi.root` はMS-MPI SDKのパスです。GPEのFFTWを使う場合は `libraries.fftw_root` にインストール先を記入します。[ソフトウェア導入手順](../../docs/guides/開発環境_構築・ソフトウェア導入手順書.md)を参照してください。
+`target.machine_profile` に `ScriptLibrary/BuildSolver/machine_profiles/windows_gnu_msmpi.yaml` を書きます。ホーム下に生成する場合は `destination.root` に `~/ResearchRuns`、`destination.case_index` に `~/ResearchRuns/case_index.csv` を書きます。以下のコマンドは `--framework-root "$PWD"` で現在のクローンをコピー元にします。管理者は [Windowsのプロファイル](../../BuildSolver/machine_profiles/windows_gnu_msmpi.yaml)にあるコンパイラ・MS-MPI・FFTWのパスを実機に合わせます。
 
 ```powershell
 $designs = Join-Path $env:USERPROFILE 'ResearchRuns\Designs'
@@ -53,7 +74,7 @@ New-Item -ItemType Directory -Path $designs -Force | Out-Null
 $design = Join-Path $designs 'environment.yaml'
 Copy-Item .\ScriptLibrary\RunEnvironment\environment.yaml $design -Confirm
 notepad $design
-python .\ScriptLibrary\RunEnvironment\prepare_environment.py $design --dry-run
+python .\ScriptLibrary\RunEnvironment\prepare_environment.py $design --framework-root "$PWD" --dry-run
 ```
 
 ### 生成と実行
@@ -62,10 +83,10 @@ python .\ScriptLibrary\RunEnvironment\prepare_environment.py $design --dry-run
 
 | 編集するファイル | 記入する内容 |
 | --- | --- |
-| `environment.yaml` | モデルと計算の種類、ソース、実行環境の生成先、並列方式、ビルド環境 |
+| `environment.yaml` | モデル、計算の種類、並列方式。コピー元・機材設定ファイル・保存先のパス |
 | 生成された `case.yaml` | 格子数・領域・時間刻み・物性などの具体的な計算条件、および計算結果の保存先 |
 
-`case.yaml` の `__REQUIRED__` をすべて埋めます。GPEでは各方向の格子数と範囲、`time.dt`、`time.t_max`、`time.nsteps` を指定します。NSEで必要な項目は指定した計算の種類によって異なります。SLFと `meta.json` を実行環境とは別の場所に保存する場合は、同じ `case.yaml` の `output.directory` にケース専用の絶対パスを書きます。台帳に同じパスを記録する場合は `storage.raw_data_location` にも記入します。
+`case.yaml` の `__REQUIRED__` をすべて埋めます。GPEの量子Taylor–Green渦では各方向の格子数と範囲、`time.dt`、`time.t_max`、`time.nsteps` を指定します。SRP_aのケースではこれらは設定済みです。NSEで必要な項目は指定した計算の種類によって異なります。SLFと `meta.json` を実行環境とは別の場所に保存する場合は、同じ `case.yaml` の `output.directory` にケース専用の絶対パスを書きます。台帳に同じパスを記録する場合は `storage.raw_data_location` にも記入します。
 
 入力値を埋めたら、実行環境のルートでソルバー入力を作り、検証・ビルド・実行を行います。
 
@@ -89,7 +110,7 @@ python .\tools\run_case.py --run
 
 ### NSEで揺らぎを使う場合
 
-設計書では `models.nse.simulation.fluctuating_hydrodynamics: true` にします。生成後、ケース内の `config/fluctuating_hydrodynamics.yaml` に揺らぎの強さ `boltzmann_number` を設定します。[揺らぎの仕様](../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照してください。
+設計書では `models.nse.simulation.fluctuating_hydrodynamics: true` にします。生成後、ケース内の `config/fluctuating_hydrodynamics.yaml` に揺らぎの強さ `boltzmann_number` を設定します。[揺らぎの仕様](../../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照してください。
 
 ## NSEの計算種類と制約
 
@@ -97,8 +118,9 @@ python .\tools\run_case.py --run
 
 | simulationの項目 | 選択肢・省略時の動作 |
 |---|---|
-| `scenario`（必須） | `taylor_green`, `hit`, `uniform_flow`, `imported_turbulence`, `shock_turbulence_interaction`, `shock_tube_turbulence_interaction` |
+| `scenario`（必須） | `taylor_green`, `hit`, `uniform_flow`, `uniform_rest`（一様静止流体）, `imported_turbulence`, `shock_turbulence_interaction`, `shock_tube_turbulence_interaction` |
 | `grid` | `uniform`（既定）, `sinh` |
+| `hit_spectrum`（`scenario: hit` のみ） | 初期エネルギースペクトルは `johnsen`（既定）または `pope`。生成後は `flow.hit.spectrum.type` で切り替えられる。 |
 | `viscosity` | `inviscid`, `constant`, `sutherland`（既定） |
 | `convection` | `keep2`, `keep6`, `weno5z_roe`, `hybrid_keep6_weno5z`。省略時は衝撃波系でhybrid、それ以外でkeep6 |
 | `forcing` | `none`（既定）, `petersen_livescu`, `watanabe2021` |
@@ -124,6 +146,7 @@ python .\tools\run_case.py --run
 | `select.destination` | 保存先の初期設定を選ぶID | `local_generated` を選び、下の `destination` で保存先を上書き |
 | 最上位の `destination.root` | 実行環境を作る親フォルダ | 共有の `ResearchRuns` の絶対パス |
 | 最上位の `destination.auto_case_number` | `nse_case0047` のように空き番号を付けるか | `true` |
+| 最上位の `destination.directory_name` | `root` の下に作るフォルダ名を指定する | `hit_pope_trial` |
 | `parallel` | MPI、OpenMP、CUDAの有効・無効 | CPUでMPIを使うなら `use_mpi: true` と `use_cuda: false` |
 | `simulation.scenario` | どの計算をするか | `hit` は等方性乱流、`taylor_green` はTaylor–Green渦 |
 
@@ -132,6 +155,7 @@ python .\tools\run_case.py --run
 `select.destination: local_generated` の初期値は、設計書があるフォルダからの相対パス `generated/gpe_case0001` です。
 最上位の `destination.root` と `auto_case_number: true` を設定して、共有フォルダ直下で番号を付けます。
 YAMLファイル名の `nse_case0047.yaml` は設計書の名前です。生成先の番号は、保存先にある実行環境やアーカイブを調べて最初の空き番号を選びます。
+`destination.directory_name` を指定した場合は `destination.root` の下にその名前で生成します。ケースを新規に作成するときは、`case.id` が指定されていなければ同じ名前をケースIDとして使います。既存の名前付き環境は、同じ設計書に `--update` を指定して更新できます。
 `--output` を付けた場合は指定パスが生成先になり、自動採番が無効になります。
 生成前に `--dry-run` の `destination` と `case` を確認します。
 
@@ -143,8 +167,8 @@ YAMLファイル名の `nse_case0047.yaml` は設計書の名前です。生成�
 ### 設定を保持して環境だけ更新
 
 ```powershell
-python ScriptLibrary/RunEnvironment/prepare_environment.py "$design" --update --case-id case0044 --dry-run
-python ScriptLibrary/RunEnvironment/prepare_environment.py "$design" --update --case-id case0044
+python ScriptLibrary/RunEnvironment/prepare_environment.py "$design" --framework-root "$PWD" --update --case-id case0044 --dry-run
+python ScriptLibrary/RunEnvironment/prepare_environment.py "$design" --framework-root "$PWD" --update --case-id case0044
 ```
 
 Linux（bash）
@@ -170,8 +194,8 @@ python3 ScriptLibrary/RunEnvironment/prepare_environment.py "$designs/environmen
 ### ケースも選び直して作り直す
 
 ```powershell
-python ScriptLibrary/RunEnvironment/prepare_environment.py "$design" --replace --case-id case0044 --dry-run
-python ScriptLibrary/RunEnvironment/prepare_environment.py "$design" --replace --case-id case0044
+python ScriptLibrary/RunEnvironment/prepare_environment.py "$design" --framework-root "$PWD" --replace --case-id case0044 --dry-run
+python ScriptLibrary/RunEnvironment/prepare_environment.py "$design" --framework-root "$PWD" --replace --case-id case0044
 ```
 
 Linux（bash）

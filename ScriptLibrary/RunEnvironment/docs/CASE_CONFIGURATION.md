@@ -1,11 +1,11 @@
 # ケース設定と拡張YAML
 
-更新日: 2026-11-19
+更新日 2026-12-07
 
 ## 1. 方針
 
-環境設計書バージョン2では計算種類と使用機能だけを指定し、必要な設定欄を生成する。
-数値・入力ファイルはcase.yamlに記述する。`__REQUIRED__`は必須項目の未設定を表し、
+環境設計書バージョン2では計算種類と使用機能を選び、必要な設定欄を生成する。
+通常は数値・入力ファイルを生成後の `case.yaml` に記述する。定型ケースでは設計書の `case.settings` に条件をまとめて指定できる。この場合は生成時に必須欄をすべて埋める。`__REQUIRED__`は必須項目の未設定を表し、
 入力生成前に置き換える。詳細は[新しい生成・更新手順](ENVIRONMENT_V2.md)を参照。
 
 | ファイル | 役割 | 編集 |
@@ -110,9 +110,24 @@ config:
 
 多成分・輸送・反応・面別境界の詳細例とStage対応表は
 [拡張設定のサンプル](CASE_CONFIGURATION_EXAMPLES.md)へ分離した。
-完全なひな型は[case_templates/](case_templates/)を参照する。
+完全なひな型は[case_templates/](../case_templates/)を参照する。
 
 ## 4. 編集と入力再生成
+
+既存の単成分NSEケースでKEEP6とWENO5-Z/Roeを組み合わせるには、`case.yaml` の既存の `numerics` 内を次のように更新する。流れ場の初期スペクトルは独立に選べる。
+
+```yaml
+numerics:
+  convective_scheme: hybrid
+  hybrid:
+    smooth_scheme: keep6
+    shock_scheme: weno5z_roe
+    sensor: ducros_pressure
+    sensor_onset: 0.01
+    sensor_full: 0.10
+```
+
+既定のセンサー値では、0.01以下でKEEP6、0.10以上でWENO5-Z/Roeを使い、その間で両者を混合する。格子・物性・時間条件の必須欄を埋めた後、生成環境のルートで `python tools/run_case.py --prepare` を実行する。ケース内の `input.dat` で `convective_scheme` と `hybrid_sensor_onset`、`hybrid_sensor_full` の反映を確認できる。[ハイブリッド流束の仕様](../../../SolverLibrary/NSE/docs/numerics/NSE_HYBRID_FLUX.md)
 
 利用者が編集するのは`case.yaml`と、そこから参照される`config/*.yaml`である。
 まず同じディレクトリの`docs/README.md`を開き、流れ場に対応する設定例を確認する。

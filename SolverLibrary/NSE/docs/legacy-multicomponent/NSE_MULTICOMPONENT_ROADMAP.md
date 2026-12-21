@@ -319,7 +319,7 @@ Stage 6とStage 7では`thermally_perfect`、`mixture_averaged`、`one_step_arrh
 
 新しく生成する多成分ケースは、共通条件を`case.yaml`、拡張固有条件を
 `config/*.yaml`へ分ける。詳細な規約は
-`ScriptLibrary/RunEnvironment/CASE_CONFIGURATION.md`を参照する。
+`ScriptLibrary/RunEnvironment/docs/CASE_CONFIGURATION.md`を参照する。
 
 Stage 2の`case.yaml`は利用する拡張を明示的に参照する。
 

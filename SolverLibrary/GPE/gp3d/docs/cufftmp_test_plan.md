@@ -148,3 +148,73 @@ srun --gpu-bind=none build/cufftmp/gp3d_cufftmp tests/cufftmp_scaling_256.nml
 4. `cufftmp_np1.log`、`cufftmp_np2.log`、可能なら`cufftmp_np4.log`
 5. ジョブスクリプトと割り当てたnode、rank、GPU、CPU core数
 6. エラー時は最初のエラーだけでなく、その前後を含む標準出力と標準エラー
+
+## 7. Miyabi-Gでの立ち上げと規模の目安
+
+Miyabi-Gは1ノード1 GPU（GH200のH100、HBM 96 GB）、ノード間はInfiniBand NDR200です。
+複数GPUの最小検証はPBSの `debug-g` で2ノード、各1 MPI rankを指定して行えます。
+施設の例では `#PBS -l select=2:mpiprocs=1` に相当し、`module load nvidia nv-hpcx` 後に
+`mpiexec` で起動します。使用するSDKのcuFFTMpとNVSHMEM、同じMPIに対応したbootstrapプラグインを確認します。
+環境設計書の `parallel.use_mpi` と `parallel.use_cuda` はともに `true` にし、
+コンパイラフラグは使用するMPIラッパーのFortranコンパイラに合わせます。
+[東大・システム仕様](https://www.cc.u-tokyo.ac.jp/supercomputer/miyabi/system.php)、
+[東大・PBSジョブ例](https://www.cc.u-tokyo.ac.jp/events/seminar/files/20250116-5.pdf#page=9)
+
+1. `GPU_BACKEND=cufftmp`、`USE_MPI=ON`、`FFT_DECOMPOSITION=slab` で上記の比較テストをビルドします。
+   割り当て内で `mpiexec -n 2 build/cufftmp/gp3d_test_cufftmp_splitstep` を実行します。
+   さらに同じSRP入力の短い実時間計算を1、2ノードで動かし、同じ時刻のSLF波動関数を比較します。
+2. FFTはGPUバッファを渡す `cufftExecZ2Z` を使い、`CUFFT_COMM_MPI` のGPU間転送はNVSHMEMが担当します。
+   ノード間の転送経路はNVSHMEMのtransportログで確認し、Nsight Systemsで通常ステップに
+   波動関数全体のホスト転送が出ていないかを確認します。実行前の互換性確認点が二つあります。
+   cuFFTMp 11.4.0ではFFT開始前に遠隔GPUのバッファを利用可能にする責任が呼び出し側にあり、
+   現行の前進・逆変換ラッパーにはランク間のストリーム同期を明示していません。
+   正しさの比較は詳細計測を切り、ランクの進行にずれがある条件も含めます。
+   また12.6.0では `cufftXtSetSubformatDefault` をプラン作成前に呼ぶ必要があり、現行コードは作成後に呼びます。
+   この版では順序の修正が必要です。[NVSHMEM通信](https://docs.nvidia.com/cuda/cufftmp/usage/nvshmem_and_cufftmp.html)、
+   [11.4.0 FFTの同期条件](https://docs.nvidia.com/cuda/cufftmp/12.1.3/archive/11.4.0/api/index.html#cufftxtexec-cufftexec)、
+   [12.6.0 プランの設定順](https://docs.nvidia.com/cuda/cufftmp/12.6.0/api/index.html#cufftxtsetsubformatdefault)
+3. `tests/cufftmp_scaling_256.nml` は20ステップ、出力なし、詳細計測ありの切り分け用です。
+   実効速度は詳細計測を切った同一入力で、初期化・診断・出力を含む壁時計時間も取り、
+   1・2・4ノードで比較します。起動ログの `workspace_bytes` はrank 0のFFT作業域です。
+   大きな格子に移る前に、全rank中の最大HBM使用量、SLFの保存と再読込を確認します。
+
+### GPUに残るデータと高速化候補
+
+| 場面 | 現状 | 測定・改善する箇所 |
+| --- | --- | --- |
+| 実時間の通常ステップ | GPU上で非線形半ステップ、分散順FFT、運動項、分散逆FFT、スケール、非線形半ステップ | 逆FFTのスケールを後半のカーネルに統合すると、複素配列の読み書き各1回を省ける。詳細計測時はステップごとにMPIバリア1回とデバイス同期8回が入る |
+| 虚時間の規格化 | GPUの局所和1個をCPUに戻しMPI_Allreduce、係数をGPUカーネルに渡す | 各格子点から同一アドレスへのatomic加算をブロック内集約に変更し、GPUバッファでの集約と係数適用を比較する |
+| Taylor–GreenのARGLE | 1反復に分散FFTが5回。収束判定時に3個の倍精度値をCPUに戻しSUM・MIN・MAXで各1回集約。正の許容値では毎反復判定する | 旧ψを保持したまま作業配列に1回コピーして更新し、旧ψ専用配列と二重コピーを削減できる。SRPではこの前処理全体を省ける |
+| 診断と保存 | 初期と出力時に診断用の追加順FFT、倍精度3個のホスト集約。SLF保存時には各rankのψを戻し、実部・虚部に詰め直して同期出力 | 診断と全場保存の間隔を独立にし、必要な保存だけ行う。大規模では分割してバッファ転送・書き込みする方法も比較する |
+
+### 倍精度の容量見積もり
+
+均等分割でrankあたりの格子点数を `n = Nx Ny Nz / P` とします。各GPUの明示配列は、
+ψ・診断用FFT配列・ポテンシャルで約 `40 n` バイトです。ARGLEを伴う初期化では複素配列4本が増え、
+実時間計算終了まで約 `104 n` バイトを保持します。組み込みスラブのFFT作業域は通常 `16–32 n` バイト、
+ノードをまたぐカスタムペンシルは概算 `48–64 n` バイトです。ペンシルでも実空間はzスラブのため
+少なくとも `P <= Nz` が必要です。ホストは常時約 `24 n` バイト、SLFへの詰め直し中は約 `40 n` バイトを使います。
+[NVIDIA・cuFFTMpの作業メモリ](https://docs.nvidia.com/cuda/cufftmp/usage/memory.html)
+
+次表は1 GPUあたり80 GiBを配列とFFT作業域に使う計画値とし、スラブの作業域を大きい側で計算した候補です。
+使用できるHBM、FFTプランが返す実際の作業量、NVSHMEM対称ヒープの構成で値は変わります。
+前節の `NVSHMEM_SYMMETRIC_SIZE=8G` は小規模テストの例です。静的ヒープでは必要な対称バッファの合計に合わせます。
+通常の `regular-g` は128ノードまで48時間、129～256ノードは24時間です。
+[東大・キュー制限](https://www.cc.u-tokyo.ac.jp/supercomputer/miyabi/service/job.php)
+
+| 立方格子 | SRP・実時間 | 初期ARGLEあり | 複素ψのSLF全体・1時刻 |
+| --- | ---: | ---: | ---: |
+| 1024³ | 1ノード | 2ノード | 16 GiB |
+| 2048³ | 8ノード | 16ノード | 128 GiB |
+| 4096³ | 64ノード | 128ノード | 1 TiB |
+| 5120³ | 128ノード | 256ノード | 1.95 TiB |
+| 6144³ | 256ノード | 通常枠超過 | 3.375 TiB |
+| 8192³ | 通常枠超過 | 通常枠超過 | 8 TiB |
+
+たとえば4096³・64ノードのSRPでは1 GPUあたり約56～72 GiB、6144³・256ノードでは約47.25～60.75 GiBです。
+8192³・256ノードは小さい側でも112 GiB/GPUになるため、通常枠のHBMを超えます。
+1024³・1ノード、2048³・8ノード、4096³・64ノードでは、出力時のホスト側一時配列がちょうど
+2³¹個の倍精度実数になります。NVHPC Fortranでは大きな配列の64ビット添字設定と、
+実際の格子サイズでのSLF書き出し・再読込も確認します。
+[NVIDIA Fortran・大規模配列](https://docs.nvidia.com/hpc-sdk/compilers/hpc-compilers-user-guide/#large-dynamically-allocated-data)
+必要な壁時計時間は積分ステップ数・分散FFT・出力間隔に依存します。これらのノード数はメモリの試算です。

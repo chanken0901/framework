@@ -115,6 +115,7 @@ def _split_inline(text: str, line: int) -> list[str]:
 
 _INTEGER = re.compile(r"^[+-]?\d+$")
 _FLOAT = re.compile(r"^[+-]?(?:\d+\.\d*|\d*\.\d+|\d+)(?:[eE][+-]?\d+)?$")
+_SCIENTIFIC = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)[eE][+-]?\d+\Z")
 
 
 def _scalar(text: str, line: int) -> Any:
@@ -219,7 +220,15 @@ def load_yaml(path: str | Path) -> Any:
         import yaml  # type: ignore
     except ImportError:
         return _SubsetParser(_tokenize(text)).parse()
+    class CaseYamlLoader(yaml.SafeLoader):
+        pass
+
+    # PyYAML's default YAML 1.1 resolver treats plain values like 1e-12 as strings.
+    # Match the fallback parser and leave explicitly quoted values as strings.
+    CaseYamlLoader.add_implicit_resolver(
+        "tag:yaml.org,2002:float", _SCIENTIFIC, "+-0123456789."
+    )
     try:
-        return yaml.safe_load(text)
+        return yaml.load(text, Loader=CaseYamlLoader)
     except yaml.YAMLError as exc:  # type: ignore[attr-defined]
         raise YamlFormatError(f"{source}: {exc}") from exc

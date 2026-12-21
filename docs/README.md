@@ -1,7 +1,7 @@
 # 資料一覧
 
-初めて使う方は、[はじめてのFrameWork：読む順番とパソコン操作](guides/README.md)から始めてください。
-端末の開き方、コマンドの貼り付け方、設定ファイルの保存方法と、目的別の読む順番を図で説明しています。
+研究を始める学生は、[学生向け 研究開始の全体手順書](guides/学生向け_研究開始の全体手順書.md)から始めてください。研究の準備、最初の計算、結果の報告までを案内しています。
+端末・フォルダ・ファイルの基本操作は[はじめてのFrameWork：読む順番とパソコン操作](guides/README.md)を参照してください。
 
 ライブラリ構成と入口は[ソルバー一覧](../SolverLibrary/README.md)を参照してください。
 NSE／ReactingFlowの仕様本文は、各ライブラリ内で内容別フォルダに整理している。
@@ -24,17 +24,17 @@ Git や GitHub が初めての場合は、[学生向け Git と GitHub の導入
 - [ReactingFlow用途別資料一覧](../SolverLibrary/ReactingFlow/docs/README.md)
 - [FrameWork の計算利用と共同開発の詳細](guides/学生向け_FrameWork導入・Git開発手順書.md)
 - [FrameWork の Git 運用](guides/GIT運用マニュアル.md)
-- [共通設計書でGPE・NSEを選ぶ](../ScriptLibrary/RunEnvironment/ENVIRONMENT_V2.md#新規作成とケース編集)
+- [共通設計書でGPE・NSEを選ぶ](../ScriptLibrary/RunEnvironment/docs/ENVIRONMENT_V2.md#新規作成とケース編集)
 - [実行環境の生成・ビルド・実行](guides/外部実行環境_生成・ビルド・実行手順書.md)
 - [ParaView後処理](guides/後処理_ParaView可視化手順書.md)
 - [Windows／Linuxコマンド対応](WINDOWS_LINUX_COMMANDS.md)
 - [NSE仕様書](../SolverLibrary/NSE/docs/overview/NSE_SOLVER_SPECIFICATION.md)
 - [GPE仕様書](guides/GPE_GP3Dコード全体仕様書.md)
-- [旧形式の実行環境選択肢](../ScriptLibrary/RunEnvironment/ENVIRONMENT_OPTIONS.md)
+- [コピー元・生成先・計算機のプリセットと登録方法](../ScriptLibrary/RunEnvironment/docs/ENVIRONMENT_OPTIONS.md)
 
 ## 保管資料
 
-- `office/`：Word版の詳細資料を保管しています。共通設計書から始める手順は[最新のMarkdown手順](../ScriptLibrary/RunEnvironment/ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。Word版の詳しいコマンド例には、作成時点の設計書の形式も掲載しています。
+- `office/`：Word版の詳細資料を保管しています。共通設計書から始める手順は[最新のMarkdown手順](../ScriptLibrary/RunEnvironment/docs/ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。Word版の詳しいコマンド例には、作成時点の設計書の形式も掲載しています。
 - `tables/`：ストレージ試算と実行環境選択肢台帳。内容は変更していない。
 - `development/`：モノレポ移行記録。
 - ソルバー固有の詳細仕様・検証手順は各ソルバーの`docs/`に保持する。

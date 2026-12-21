@@ -102,6 +102,7 @@ components:
 
   tests_common:
     files:
+      - tests/test_srp.f90
       - tests/test_restart_slf.f90
       - tests/restart_main_smoke.nml
       - tests/taylor_green_smoke.nml

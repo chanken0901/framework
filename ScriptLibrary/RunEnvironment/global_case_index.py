@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-from case_configuration import resolve_case_configuration
+from case_support.case_configuration import resolve_case_configuration
 from yaml_support import YamlFormatError, load_yaml
 
 

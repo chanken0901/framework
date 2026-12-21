@@ -1,17 +1,15 @@
 # 実行環境設計書の選択肢一覧
 
-この資料は選択肢カタログを使う旧設計書向けです。新規にGPEまたはNSEの環境を作る場合は[共通設計書の手順](ENVIRONMENT_V2.md#新規作成とケース編集)を使います。
+共通設計書はこのカタログからコピー元、保存先、計算機を名前で選びます。以下には旧形式のモデル・ケース選択も含みます。新規ケースは[共通設計書の手順](ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。
 
 各例で`$framework`を設定するときは、各自のFrameWorkのクローン先のルートで実行します。`--framework-root`でそのクローンをコピー元に指定します。
 
 バージョン2では`select.case`の代わりに`simulation`で計算種類と使用機能を選ぶ。
 [新仕様と手順](ENVIRONMENT_V2.md)を参照。以下の`select.case`による選択はバージョン1向け。
 
-> Windows／Linuxのコマンドとパスの対応は[`../../docs/WINDOWS_LINUX_COMMANDS.md`](../../docs/WINDOWS_LINUX_COMMANDS.md)を参照してください。Linuxでは`linux_gnu_mpi`または`linux_hpc_slurm`など、実行機に対応する選択肢を使用します。
+> Windows／Linuxのコマンドとパスの対応は[`../../docs/WINDOWS_LINUX_COMMANDS.md`](../../../docs/WINDOWS_LINUX_COMMANDS.md)を参照してください。Linuxでは`linux_gnu_mpi`または`linux_hpc_slurm`など、実行機に対応する選択肢を使用します。
 
-**版:** 1.7
-**更新日:** 2026-09-04
-**機械可読の正本:** `environment_options.yaml`
+更新日 2026-12-07。登録名と実際の設定値は[選択肢カタログ](../environment_options.yaml)を参照してください。
 
 ## ケース拡張テンプレート
 
@@ -125,39 +123,39 @@ python3 "$tool/prepare_environment.py" --framework-root "$framework" "$design"
 
 ## 一覧表示コマンド
 
-標準候補と設計書から追加された候補をまとめて表示します。
+FrameWork内の `ScriptLibrary/RunEnvironment` で実行します。標準ひな型を指定すると標準候補が表示されます。追加カタログのある設計書では、下の `environment.yaml` をその設計書のパスに変更すると追加候補も確認できます。
 
 ```powershell
-python .\prepare_environment.py ..\legacy\RunEnvironment\environment.gpe.yaml --list-options
+python .\prepare_environment.py .\environment.yaml --list-options
 ```
 
 ```bash
-python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml --list-options
+python3 ./prepare_environment.py ./environment.yaml --list-options
 ```
 
 特定の分類だけを表示できます。
 
 ```powershell
-python .\prepare_environment.py ..\legacy\RunEnvironment\environment.gpe.yaml --list-options source
-python .\prepare_environment.py ..\legacy\RunEnvironment\environment.gpe.yaml --list-options model
-python .\prepare_environment.py ..\legacy\RunEnvironment\environment.gpe.yaml --list-options destination
+python .\prepare_environment.py .\environment.yaml --list-options source
+python .\prepare_environment.py .\environment.yaml --list-options model
+python .\prepare_environment.py .\environment.yaml --list-options destination
 ```
 
 ```bash
-python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml --list-options source
-python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml --list-options model
-python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml --list-options destination
+python3 ./prepare_environment.py ./environment.yaml --list-options source
+python3 ./prepare_environment.py ./environment.yaml --list-options model
+python3 ./prepare_environment.py ./environment.yaml --list-options destination
 ```
 
 外部ツールで処理するときはJSONで出力できます。
 
 ```powershell
-python .\prepare_environment.py ..\legacy\RunEnvironment\environment.gpe.yaml `
+python .\prepare_environment.py .\environment.yaml `
   --list-options model --options-format json
 ```
 
 ```bash
-python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml \
+python3 ./prepare_environment.py ./environment.yaml \
   --list-options model --options-format json
 ```
 
@@ -167,6 +165,7 @@ python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml \
 
 | ID | 用途 |
 |---|---|
+| `research_share` | 共通設計書の初期値。管理者が登録した共有のFrameWorkを参照する。配布値は `/mnt/research-share/FrameWork` |
 | `framework_relative` | 設計書を`RunEnvironment`直下に置く場合にローカルFrameWorkを相対参照。付属の下位フォルダ内の設計書には階層に合わせた値を設定済み |
 | `local_framework` | 標準カタログの既存ローカルパス。各自のクローンを使う場合は`--framework-root`で指定 |
 | `mozart_nas` | 標準カタログに登録済みのNASミラー |
@@ -176,6 +175,7 @@ python3 ./prepare_environment.py ../legacy/RunEnvironment/environment.gpe.yaml \
 
 | ID | 用途 |
 |---|---|
+| `research_share` | 共通設計書の初期値。共有のResearchRunsにモデル別の空き番号（4桁）で生成し、直下の `case_index.csv` に登録 |
 | `windows_research_runs` | `${USERPROFILE}/ResearchRuns`へ自動採番で生成し、直下の`case_index.csv`へ登録 |
 | `local_generated` | 設計書と同じ場所の`generated`へ生成し、同階層の共通台帳へ登録 |
 | `hpc_scratch` | `${SCRATCH}`へ生成し、`${SCRATCH}/case_index.csv`へ登録 |
@@ -294,6 +294,17 @@ MPI/CUDAの使用有無または`parallel.fft_decomposition`を変更した場�
 
 ## 設計書での選択
 
+現行の共通設計書では、場所と計算機を次の登録名で選びます。Windowsでユーザーフォルダに保存するなら `destination` は `windows_research_runs`、`target` は `windows_gnu_msmpi` です。
+
+```yaml
+select:
+  source: research_share
+  destination: research_share
+  target: linux_gnu_mpi
+```
+
+モデルと初期条件は `model.name` と `models.<モデル>.simulation.scenario` に指定します。下記は旧形式（バージョン1）の記入例です。
+
 ```yaml
 schema_version: 1
 environment_id: gpe_case0001
@@ -353,7 +364,7 @@ sbatch --nodes=1 --ntasks-per-node=8 --cpus-per-task=2 submit.slurm
 
 ## 候補の追加
 
-[追加カタログの例](../legacy/RunEnvironment/environment_options.local.example.yaml)を参考に、設計書と同じフォルダへ
+[追加カタログの例](../../legacy/RunEnvironment/environment_options.local.example.yaml)を参考に、設計書と同じフォルダへ
 独自カタログを作ります。
 
 ```yaml

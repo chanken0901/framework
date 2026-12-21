@@ -4,6 +4,7 @@
 
 **更新日:** 2026-09-02
 **読み方・操作案内の追補:** 2026-11-09（数式・検証記録の再検証日ではありません）
+**初期条件の追補:** 2026-12-07（SRP）
 **対象:** SolverLibrary GPE/gp3d  
 **正本:** FrameWork直下の `SolverLibrary/GPE/gp3d`
 
@@ -76,7 +77,7 @@ GP3DはFrameWorkモノレポ内でGit管理されています。厳密な版は�
 | CPU並列 | MPI zスラブ分割、または2DECOMP&FFTによるペンシル分割FFT |
 | 単一GPU | CUDAカーネルとcuFFT |
 | 複数GPU | MPI、CUDA、cuFFTMp、1 MPI rankにつき1 GPU |
-| 初期条件 | Gaussian、直線渦、Thomas–Fermi渦、渦輪、渦タングル、量子Taylor–Green |
+| 初期条件 | Gaussian、直線渦、Thomas–Fermi渦、渦輪、渦タングル、量子Taylor–Green、平滑ランダム位相（SRP） |
 | 入出力 | Fortran namelist、SLF1、meta.json |
 | 再スタート | global SLFおよびrank分割SLF、MPI分割数変更対応 |
 | 後処理 | SLFからVTI/PVDへの変換 |
@@ -508,6 +509,7 @@ ARGLE 1反復では概ね次の5回の三次元FFTを使用します。
 | `vortex_tangle` | `random_vortices`, `quantum_turbulence` | Gaussian背景中のランダムz方向直線渦群 |
 | `ring_tangle` | `vortex_ring_tangle`, `random_rings` | 一様背景中のランダム配向渦輪群 |
 | `quantum_taylor_green` | `taylor_green`, `tg` | 周期Taylor–Green量子渦配置 |
+| `smoothed_random_phase` | — | 一様密度と周期的に補間したランダム位相 |
 | `restart_slf` | `restart`, `slf` | SLFから復元 |
 
 小文字で指定することを標準とします。
@@ -591,6 +593,12 @@ winding = floor(tg_velocity_amplitude / (2 pi alpha))
 ```
 
 結果が1未満の場合はエラーとします。
+
+### SRPで実時間計算を始める
+
+共通設計書で `model.name: gpe`、`models.gpe.simulation.scenario: smoothed_random_phase` を選ぶ。生成するSRP_aケースは128³の周期箱で、初期密度は一様。各軸4点の粗格子に与えた乱数位相を滑らかに補間し、虚時間緩和を経ずに実時間発展を始める。渦は発展中に生成される。[SRP_aのケースひな型](../../ScriptLibrary/RunEnvironment/case_templates/gpe_smoothed_random_phase.yaml)
+
+生成後は `case.yaml` の `physics.gpe` 内で `random_seed`、`srp_coarse_points`、`srp_phase_amplitude`（既定値 8π ラジアン）を指定する。このケースでは `imaginary_time: false` と `argle_enabled: false` を使う。
 
 ### 9.9 位相ノイズ
 
@@ -1023,7 +1031,7 @@ Linux（bash）:
 | `argle_dtau` | `1e-3` | 擬時間刻み |
 | `argle_tolerance` | `1e-8` | 最大変化率の収束閾値。0で無効 |
 
-`argle_enabled` はコード上、初期条件名を検査しません。ただし右辺は常にTaylor–Green速度場を使用するため、標準運用では `quantum_taylor_green` と組み合わせます。
+`smoothed_random_phase` と `argle_enabled: true` の組み合わせは初期化時にエラーになります。ただし右辺は常にTaylor–Green速度場を使用するため、標準運用では `quantum_taylor_green` と組み合わせます。
 
 ### 15.3 namelist読み込み上の注意
 
@@ -1558,7 +1566,7 @@ Microsoft MPIの `mpif.h` からBOZ literal warning、link時に `.drectve` warn
 | `ring_tangle` | 三次元ランダム配向 |
 | `uniform_vortex` | 背景密度は1固定 |
 | dimensionless TF | 初期背景は `g`、時間発展は `beta` |
-| ARGLE | フラグがtrueなら初期条件名に関係なくTG速度場を使用 |
+| ARGLE | Taylor–Green速度場で初期緩和を行う。SRPでは `argle_enabled: false` を指定する |
 | phase outside fluid | 低密度領域の位相は物理的意味が弱い |
 
 ### 24.4 性能

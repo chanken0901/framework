@@ -13,7 +13,8 @@ CPU、MPI/OpenMP、単一GPU CUDAで同じ離散式と設定を使用する。
 運用上の正本はcaseの`case.yaml`であり、対流方式は
 `numerics.convective_scheme`へ指定する。`run_case.py --prepare`が生成する
 `input.dat`では、対応する値が`&nse`ナムリストへ展開される。
-既定値は`keep6`のままであり、ハイブリッドは明示的に選択した場合だけ有効になる。
+新規のHITケースでは、[共通設計書](../../../../ScriptLibrary/RunEnvironment/environment.yaml)の `models.nse.simulation` で `scenario: hit` と `convection: hybrid_keep6_weno5z` を指定する。Pope初期スペクトルを併用する場合は同じ階層に `hit_spectrum: pope` を指定する。HITで `convection` を省略した場合は `keep6`、衝撃波系のシナリオで省略した場合はハイブリッドが選ばれる。
+既存ケースでは下記の `numerics` を編集し、生成環境のルートで `python tools/run_case.py --prepare` を実行する。
 
 旧`numerics.flux`と未使用だった`numerics.reconstruction`は受け付けない。
 ハイブリッド以外を選んだ場合、`hybrid`以下の設定は計算にも生成後の

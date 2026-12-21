@@ -451,7 +451,7 @@ class ModularCaseEnvironmentTests(unittest.TestCase):
             )
             self.assertTrue((case_dir / "resolved_case.yaml").is_file())
             self.assertTrue((case_dir / "input.dat").is_file())
-            self.assertTrue((generated / "tools" / "case_configuration.py").is_file())
+            self.assertTrue((generated / "tools" / "case_support" / "case_configuration.py").is_file())
 
     def test_stage_five_generates_chemistry_extension_and_input(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

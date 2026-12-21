@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from case_configuration import (
+from case_support.case_configuration import (
     EXTENSION_TARGETS,
     CaseConfigurationError,
     resolve_case_configuration,
@@ -33,14 +33,14 @@ from environment_options import (
     validate_design_selections,
 )
 from global_case_index import GlobalCaseIndexError, sync_environment_case
-from profile_selection import ProfileSelectionError, select_case_profile
+from case_support.profile_selection import ProfileSelectionError, select_case_profile
 from yaml_support import YamlFormatError, load_yaml
-from case_template_overlay import apply_template_overrides
-from compact_case import compact_case_text
+from generation.case_template_overlay import apply_template_overrides
+from generation.compact_case import compact_case_text
 from case_documentation import write_case_documentation
-from case_placeholders import REQUIRED, required_paths
-from simulation_design import validate_simulation, configure_case_source, scenario_case, dump_case_yaml
-from environment_replacement import existing_case, preserve_case_data, install_environment
+from case_support.case_placeholders import REQUIRED, required_paths
+from generation.simulation_design import validate_simulation, configure_case_source, scenario_case, dump_case_yaml
+from generation.environment_replacement import existing_case, preserve_case_data, install_environment
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -233,6 +233,22 @@ def _numbered_case_destination(
         if not output.exists() and not any(path.exists() for path in archive_candidates):
             return output, case_id
         number += 1
+
+
+def _explicit_directory_name(destination_cfg: dict[str, Any]) -> str | None:
+    name = destination_cfg.get("directory_name")
+    if name is None:
+        return None
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
+        raise EnvironmentError(
+            "destination.directory_name must start with a letter or digit and use "
+            "only ASCII letters, digits, hyphens, and underscores"
+        )
+    if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])", name, re.IGNORECASE):
+        raise EnvironmentError(f"destination.directory_name is reserved on Windows: {name}")
+    if re.fullmatch(r"case[0-9]+", name, re.IGNORECASE):
+        raise EnvironmentError("destination.directory_name must not use the automatic case numbering format")
+    return name
 
 
 def _requested_case_destination(
@@ -1305,9 +1321,14 @@ def prepare(args: argparse.Namespace) -> Path:
     )
 
     case_cfg = _mapping(design.get("case"), "case")
-    auto_case_number = bool(destination_cfg.get("auto_case_number", False))
-    if args.output:
-        auto_case_number = False
+    directory_name = _explicit_directory_name(destination_cfg)
+    if directory_name is not None and bool(case_cfg.get("create", True)):
+        case_cfg.setdefault("id", directory_name)
+    auto_case_number = (
+        bool(destination_cfg.get("auto_case_number", False))
+        and directory_name is None
+        and not args.output
+    )
     if auto_case_number:
         width = int(destination_cfg.get("case_number_width", 4))
         start = int(destination_cfg.get("case_number_start", 1))
@@ -1339,9 +1360,11 @@ def prepare(args: argparse.Namespace) -> Path:
         if args.case_id:
             raise EnvironmentError(
                 "--case-id is only valid with automatic case numbering; "
-                "use --output to select an explicit destination path"
+                "use destination.directory_name or --output to select a named environment"
             )
         output = destination_root
+        if directory_name is not None and not args.output:
+            output = output / directory_name
     if mode == "update" and not output.is_dir():
         raise EnvironmentError(f"update target does not exist: {output}")
     if output.exists():
@@ -1402,6 +1425,8 @@ def prepare(args: argparse.Namespace) -> Path:
         print(f"  case index:  {global_case_index}")
         if inline_machine is not None:
             print("  machine:     inline target.machine")
+        else:
+            print(f"  machine:     {machine_path}")
         if simulation and mode != "update":
             settings = case_cfg.get("settings", {})
             output_settings = settings.get("output", {})
@@ -1414,6 +1439,8 @@ def prepare(args: argparse.Namespace) -> Path:
             print(f"  simulation:  {simulation}")
         if mode == "update":
             print("  case:        preserve existing case.yaml/config/data; simulation is not reapplied")
+        elif bool(case_cfg.get("create", True)) and case_cfg.get("id"):
+            print(f"  case:        {case_cfg['id']}")
         print(f"  model:       {model}")
         print(f"  profile:     {profile}")
         print(f"  staged:      {', '.join(staged_profiles)}")
@@ -1479,10 +1506,11 @@ def prepare(args: argparse.Namespace) -> Path:
             "postprocess_case.py",
             "analyze_shock_turbulence.py",
             "case_input.py",
-            "case_configuration.py",
-            "case_placeholders.py",
+            "case_support/__init__.py",
+            "case_support/case_configuration.py",
+            "case_support/case_placeholders.py",
             "global_case_index.py",
-            "profile_selection.py",
+            "case_support/profile_selection.py",
             "yaml_support.py",
         ):
             source = SCRIPT_DIR / name
@@ -1740,7 +1768,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("design", nargs="?", help="Environment YAML")
     parser.add_argument("--framework-root", help="Override source.framework_root")
-    parser.add_argument("--output", help="Override destination.root")
+    parser.add_argument("--output", help="Complete destination path, overriding the design's folder location")
     parser.add_argument("--model", help="Override model.name")
     parser.add_argument("--profile")
     parser.add_argument(

@@ -114,6 +114,8 @@ module gp3d_types
     real(dp) :: ring_radius_min = 0.8_dp
     real(dp) :: ring_radius_max = 1.8_dp
     integer :: random_seed = 12345
+    integer :: srp_coarse_points = 4
+    real(dp) :: srp_phase_amplitude = 8.0_dp * pi
     real(dp) :: tg_velocity_amplitude = 1.0_dp
     integer :: tg_winding = 1
     logical :: tg_auto_winding = .true.

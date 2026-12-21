@@ -1,7 +1,6 @@
 # FrameWorkの構成と整理方針
 
-更新：2026-10-14。利用者向け入口・開発履歴の分離に続き、NSE／ReactingFlowの
-57文書を内容別フォルダへ移動した。物理モデル・実行コマンド・ソース配置・既存ケースは変更していない。
+更新：2026-12-03。計算モデルは `SolverLibrary`、環境生成・実行・後処理は `ScriptLibrary` で管理する。
 
 ## ライブラリの区別
 
@@ -11,8 +10,11 @@
 | `SolverLibrary/GPE/gp3d` | GPEソルバー | NSEとは独立 |
 | `SolverLibrary/ReactingFlow` | 詳細反応機構の独立Fortranライブラリ | R4未完了。2Dも検証途上 |
 | `SolverLibrary/NSE/src/extensions/multicomponent` | 既存Stage 0〜10系列 | 互換・比較用に保持。ReactingFlowと混同しない |
-| `SolverLibrary/Shared` | マニフェストから参照する共通資産 | 単独で削除・移動しない |
-| `ScriptLibrary/RunEnvironment` | 環境生成・実行・後処理の窓口 | スクリプト名と配置を維持 |
+| `SolverLibrary/NSE/reference` | 旧衝撃波管・HITのFortranコード | 現行ソルバーの実装は `NSE/src` |
+| `ScriptLibrary/RunEnvironment` | 環境生成・実行・後処理の窓口と共通設計書 | 生成後は `tools/run_case.py` から実行 |
+| `ScriptLibrary/RunEnvironment/generation` | 新規生成と既存環境の更新に使う内部処理 | 設計選択、ひな型、更新時のバックアップ |
+| `ScriptLibrary/RunEnvironment/case_support` | ケースの設定・検証・プロファイル選択 | 生成した環境の `tools/case_support` にも配布 |
+| `ScriptLibrary/RunEnvironment/docs` | 設計書・ケース設定・台帳の仕様 | ケース編集に使う資料は生成時にケースの `docs` に同梱 |
 | `ScriptLibrary/BuildSolver` | 共通ビルド | 通常はrun_caseから呼ぶ |
 | `ScriptLibrary/legacy` | 旧運用ツール | 現行の入口ではない |
 
@@ -27,7 +29,7 @@
 - `build/`・`.codex-build/`：既存のローカルビルド・検証成果物。今回移動・削除していない。
 - 外部実行環境（ResearchRunsなど）：個別case・入力・計算結果。ライブラリ整理の対象外。
 
-## 今回分離したもの
+## 2026年10月のドキュメント整理
 
 NSE/ReactingFlowのREADME冒頭の過去の追加記録を、それぞれの
 NSEは`docs/history/DEVELOPMENT_HISTORY.md`、ReactingFlowは
@@ -38,7 +40,7 @@ manifestのコピー元パス、生成READMEの案内を新配置へ更新した
 既存の外部実行環境・Word本文・ブックマークは今回変更していない。
 上位READMEの「不等間隔は未接続」「ReactingFlowはCFD未移植」という古い案内を修正した。
 
-## 今回移動しないものと理由
+## ビルド生成物と環境設計書の配置
 
 ビルドディレクトリはCMakeキャッシュに絶対パスを持つため、そのまま移動すると
 再ビルドできなくなる。ソース、テスト、Python内部モジュール、環境設計YAMLも

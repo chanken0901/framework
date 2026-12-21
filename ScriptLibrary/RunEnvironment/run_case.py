@@ -10,13 +10,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from case_configuration import CaseConfigurationError, resolve_case_configuration
+from case_support.case_configuration import CaseConfigurationError, resolve_case_configuration
 from global_case_index import (
     GlobalCaseIndexError,
     case_index_path,
     sync_environment_case,
 )
-from profile_selection import ProfileSelectionError, select_case_profile
+from case_support.profile_selection import ProfileSelectionError, select_case_profile
 from yaml_support import YamlFormatError, load_yaml
 
 

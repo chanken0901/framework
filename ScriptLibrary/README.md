@@ -1,4 +1,4 @@
-# ツールの入口
+# スクリプトライブラリ
 
 通常の作業で主に使用するのは次の3コマンドです。最初のコマンドはFrameWork直下、
 後の2つは生成した実行環境直下で実行します（Windowsは`python`、Linuxは`python3`）。
@@ -19,12 +19,17 @@ python tools/run_case.py --build
 | --- | --- |
 | [RunEnvironment](RunEnvironment/README.md) | 主入口。環境生成、入力作成、実行、後処理 |
 | [BuildSolver](BuildSolver/README.md) | 共通ビルド処理。通常はrun_caseから呼び出す |
-| SetupCase | ケース生成と互換GPE生成の内部部品。環境生成からも使用する |
+| [SetupCase](SetupCase/) | ケースの採番とひな型の展開。RunEnvironmentから使用する |
 | [WorkspaceLinks](WorkspaceLinks/README.md) | ワークスペースのリンク設定 |
 | [Git](Git/README.md) | 現行Git手順とモノレポ移行記録 |
 | [legacy](legacy/README.md) | 旧リポジトリ・旧研究プロジェクト生成ツールの保管場所 |
 
-`case_input.py`、`case_configuration.py`、`profile_selection.py`等は独立した
-利用者向け入口ではなく、上記コマンドを支えるモジュールです。
-複数の`yaml_support.py`は単体配布先でも動作するための部品なので、今回統合・削除していません。
-テスト、manifest、caseテンプレート、拡張設定も実行環境生成に必要なため保持しています。
+### 環境生成・ケース処理を変更するとき
+
+| 変更するもの | 正本 |
+|---|---|
+| 環境生成時のモデル・初期条件の選択、ひな型の展開、同じケース番号での更新 | [RunEnvironment/generation](RunEnvironment/generation/) |
+| ケースと拡張YAMLの合成、未記入欄の検査、実行プロファイルの選択 | [RunEnvironment/case_support](RunEnvironment/case_support/) |
+| NSE・GPEのケースひな型 | [RunEnvironment/case_templates](RunEnvironment/case_templates/) |
+| ケースからソルバー入力への変換 | [RunEnvironment/case_input.py](RunEnvironment/case_input.py) |
+| 設計書・ケース・台帳の仕様 | [環境設計書](RunEnvironment/docs/ENVIRONMENT_V2.md)・[ケース設定](RunEnvironment/docs/CASE_CONFIGURATION.md)・[台帳](RunEnvironment/docs/CASE_INDEX.md) |

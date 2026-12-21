@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from case_configuration import resolve_case_configuration
+from case_support.case_configuration import resolve_case_configuration
 from case_input import CaseInputError, derive_nse_hit_transport
 from yaml_support import YamlFormatError, load_yaml
 

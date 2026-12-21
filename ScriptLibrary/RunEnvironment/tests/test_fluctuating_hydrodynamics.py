@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from case_input import CaseInputError, render_nse, render_nse_multicomponent
-from case_configuration import resolve_case_configuration
+from case_support.case_configuration import resolve_case_configuration
 import test_case_input
 
 
@@ -90,7 +90,7 @@ class FluctuatingTests(unittest.TestCase):
             render_nse(self.case,self.manifest,'cpu_mpi')
 
     def test_standard_controls_are_preserved(self):
-        from profile_selection import select_case_profile
+        from case_support.profile_selection import select_case_profile
         case = copy.deepcopy(self.case)
         case["forcing"] = {"type": "petersen_livescu", "petersen_livescu": {
             "spectrum": "low_wavenumber", "target_dissipation": 0.1,
@@ -125,7 +125,7 @@ class FluctuatingTests(unittest.TestCase):
                 render_nse_multicomponent(case,'cpu_serial_reactive')
 
     def test_template_overlay_contract(self):
-        from case_template_overlay import apply_template_overrides
+        from generation.case_template_overlay import apply_template_overrides
         text='flow:\n  type: taylor_green # retained\nforcing:\n  type: none\n'
         out=apply_template_overrides(text,{'flow.type':'hit','schema_version':2})
         self.assertIn('# retained',out)

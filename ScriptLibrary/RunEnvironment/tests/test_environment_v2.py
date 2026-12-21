@@ -1,6 +1,7 @@
 """Scenario generation and non-destructive same-number regeneration."""
 import copy
 import json
+import math
 import sys
 import subprocess
 import tempfile
@@ -13,10 +14,10 @@ SCRIPT = Path(__file__).resolve().parents[1]
 ROOT = SCRIPT.parents[1]
 sys.path.insert(0, str(SCRIPT))
 from prepare_environment import prepare, EnvironmentError
-from simulation_design import validate_simulation, scenario_case, dump_case_yaml
+from generation.simulation_design import validate_simulation, scenario_case, dump_case_yaml
 from case_input import render_case_input, CaseInputError
-from case_placeholders import REQUIRED, required_paths
-from environment_replacement import install_environment
+from case_support.case_placeholders import REQUIRED, required_paths
+from generation.environment_replacement import install_environment
 from yaml_support import load_yaml
 
 
@@ -52,7 +53,7 @@ class EnvironmentV2Tests(unittest.TestCase):
         self.assertEqual(document["boundary"]["reference_states"]["driven"]["source"], "shock_tube.driven")
         self.assertFalse((case.parent / "input.dat").exists())
         self.assertTrue((case.parent / "docs/README.md").is_file())
-        self.assertTrue((output / "tools/case_placeholders.py").is_file())
+        self.assertTrue((output / "tools/case_support/case_placeholders.py").is_file())
         with self.assertRaisesRegex(CaseInputError, "unset required parameters.*diaphragm_position"):
             render_case_input(case, output / "SolverLibrary/NSE/solver_manifest.yaml", "nse", "cuda_single")
         result = subprocess.run([sys.executable, str(output / "tools/case_input.py"),
@@ -141,43 +142,150 @@ class EnvironmentV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires viscous transport"):
             self.generate(dry_run=True)
 
-    def test_common_template_switches_models_and_generates_numerical_drafts(self):
+    def use_common_design(self):
         self.design = load_yaml(SCRIPT / "environment.yaml")
-        self.design["source"]["framework_root"] = str(ROOT)
-        self.design["destination"].update(root=str(self.root / "runs"),
-                                          case_index=str(self.root / "runs/case_index.csv"))
-        with patch("prepare_environment.DEFAULT_OPTION_CATALOG", self.root / "missing.yaml"):
-            for model, flow, input_file in (("nse", "taylor_green", "input.dat"),
-                                             ("gpe", "quantum_taylor_green", "input.nml")):
-                with self.subTest(model=model):
-                    self.design["model"]["name"] = model
-                    output = self.generate()
-                    self.assertEqual(output.name, f"{model}_case0001")
-                    case = output / "cases/case0001"
-                    document = load_yaml(case / "case.yaml")
-                    self.assertEqual(document["physics"]["model"], model)
-                    self.assertEqual(document["flow"]["type"], flow)
-                    self.assertEqual(document["grid"]["nx"], REQUIRED)
-                    self.assertFalse((case / input_file).exists())
-                    self.assertEqual(load_yaml(output / "config/machine.yaml"),
-                                     self.design["target"]["machine"])
-                    if model == "nse":
-                        self.fill_tgv(output)
-                        profile = "cpu_mpi"
-                    else:
-                        document["grid"].update(nx=16, ny=16, nz=16,
-                                                x_min=-3.14, x_max=3.14,
-                                                y_min=-3.14, y_max=3.14,
-                                                z_min=-3.14, z_max=3.14)
-                        document["time"].update(dt=0.0001, t_max=0.001, nsteps=10)
-                        (case / "case.yaml").write_text(json.dumps(document), encoding="utf-8")
-                        profile = "cpu_mpi_fftw"
-                    solver_dir = "NSE" if model == "nse" else "GPE/gp3d"
-                    input_name, namelist = render_case_input(
-                        case / "case.yaml", output / "SolverLibrary" / solver_dir / "solver_manifest.yaml",
-                        model, profile)
-                    self.assertEqual(input_name, input_file)
-                    self.assertIn("nx = 16", namelist)
+        self.design["source"] = {"framework_root": str(ROOT)}
+        self.design["destination"].update(
+            root=str(self.root / "runs"),
+            case_index=str(self.root / "runs/case_index.csv"),
+        )
+
+    def test_uniform_rest_fluctuating_case(self):
+        self.use_common_design()
+        self.design["models"]["nse"]["simulation"].update(
+            scenario="uniform_rest", fluctuating_hydrodynamics=True)
+        output = self.generate()
+        path = output / "cases/case0001/case.yaml"
+        case = load_yaml(path)
+        self.assertEqual(case["flow"], {"type": "uniform_rest",
+                         "uniform_state": {"density": 1.0, "pressure": 1.0}})
+        case["flow"]["uniform_state"].update(density=1.25, pressure=0.75)
+        for axis in "xyz":
+            case["grid"].update({f"n{axis}": 12, f"{axis}_min": 0.0, f"{axis}_max": 1.0})
+        case["physics"]["nse"].update(mach_number=0.1, reynolds_number=100)
+        case["time"].update(dt=0.0001, cfl=0.25, use_fixed_dt=True, nsteps=2, t_max=0.0002)
+        ext = path.parent / case["extensions"]["fluctuating_hydrodynamics"]
+        settings = load_yaml(ext)
+        settings["config"]["boltzmann_number"] = 1e-8
+        ext.write_text(dump_case_yaml(settings), encoding="utf-8")
+        path.write_text(dump_case_yaml(case), encoding="utf-8")
+        manifest = output / "SolverLibrary/NSE/solver_manifest.yaml"
+        for profile in ("cpu_mpi", "cuda_single", "cuda_mpi"):
+            case["solver"]["mpi_processes"] = 1 if profile == "cuda_single" else 4
+            path.write_text(dump_case_yaml(case), encoding="utf-8")
+            _, text = render_case_input(path, manifest, "nse", profile)
+            self.assertIn('initial_condition = "uniform_flow"', text)
+            self.assertRegex(text, r"uniform_state = 1\.25,\s*0,\s*0,\s*0,\s*0\.75")
+            self.assertIn("fh_enabled = .true.", text)
+        case["flow"]["uniform_state"]["velocity"] = [0, 0.1, 0]
+        path.write_text(dump_case_yaml(case), encoding="utf-8")
+        with self.assertRaisesRegex(CaseInputError, "requires zero velocity"):
+            render_case_input(path, manifest, "nse", "cpu_mpi")
+
+    def test_windows_target_by_name(self):
+        self.use_common_design()
+        self.design.pop("target")
+        self.design["select"] = {"target": "windows_gnu_msmpi"}
+        output = self.generate()
+        profile = ROOT / "ScriptLibrary/BuildSolver/machine_profiles/windows_gnu_msmpi.yaml"
+        self.assertEqual((output / "config/machine.yaml").read_bytes(), profile.read_bytes())
+        resolved = load_yaml(output / "environment.resolved.yaml")
+        self.assertEqual(resolved["destination"]["case_number_width"], 4)
+        self.assertTrue(resolved["destination"]["auto_case_number"])
+
+    def test_common_template_switches_models_and_generates_numerical_drafts(self):
+        self.use_common_design()
+        for model, flow, input_file in (("nse", "taylor_green", "input.dat"),
+                                         ("gpe", "quantum_taylor_green", "input.nml")):
+            with self.subTest(model=model):
+                self.design["model"]["name"] = model
+                output = self.generate()
+                self.assertEqual(output.name, f"{model}_case0001")
+                case = output / "cases/case0001"
+                document = load_yaml(case / "case.yaml")
+                self.assertEqual(document["physics"]["model"], model)
+                self.assertEqual(document["flow"]["type"], flow)
+                self.assertEqual(document["grid"]["nx"], REQUIRED)
+                self.assertFalse((case / input_file).exists())
+                self.assertEqual(load_yaml(output / "config/machine.yaml"),
+                                 load_yaml(ROOT / "ScriptLibrary/BuildSolver/machine_profiles/linux_gnu_mpi.yaml"))
+                if model == "nse":
+                    self.fill_tgv(output)
+                    profile = "cpu_mpi"
+                else:
+                    document["grid"].update(nx=16, ny=16, nz=16,
+                                            x_min=-3.14, x_max=3.14,
+                                            y_min=-3.14, y_max=3.14,
+                                            z_min=-3.14, z_max=3.14)
+                    document["time"].update(dt=0.0001, t_max=0.001, nsteps=10)
+                    (case / "case.yaml").write_text(json.dumps(document), encoding="utf-8")
+                    profile = "cpu_mpi_fftw"
+                solver_dir = "NSE" if model == "nse" else "GPE/gp3d"
+                input_name, namelist = render_case_input(
+                    case / "case.yaml", output / "SolverLibrary" / solver_dir / "solver_manifest.yaml",
+                    model, profile)
+                self.assertEqual(input_name, input_file)
+                self.assertIn("nx = 16", namelist)
+
+    def test_hit_design_selects_pope_and_case_can_switch_spectrum(self):
+        self.use_common_design()
+        self.design["models"]["nse"]["simulation"].update(scenario="hit", hit_spectrum="pope")
+        output = self.generate()
+        path = output / "cases/case0001/case.yaml"
+        case = load_yaml(path)
+        hit = case["flow"]["hit"]
+        spectrum = hit["spectrum"]
+        self.assertEqual(spectrum["type"], "pope")
+        self.assertIn("johnsen", spectrum)
+        spectrum["pope"]["integral_length"] = 0.75
+        hit.update(turbulent_mach_number=0.3, turbulent_reynolds_number=40.0)
+        for axis in "xyz":
+            case["grid"].update({f"n{axis}": 32, f"{axis}_min": 0.0, f"{axis}_max": 2 * math.pi})
+        case["time"].update(cfl=0.25, t_max=0.1, nsteps=10)
+        for selected in ("pope", "johnsen"):
+            with self.subTest(selected=selected):
+                spectrum["type"] = selected
+                path.write_text(dump_case_yaml(case), encoding="utf-8")
+                result = subprocess.run([sys.executable, "tools/run_case.py", "--prepare"],
+                                        cwd=output, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                namelist = path.with_name("input.dat").read_text(encoding="utf-8")
+                self.assertIn(f'hit_spectrum = "{selected}"', namelist)
+                if selected == "pope":
+                    self.assertIn("hit_integral_length = 0.75", namelist)
+
+    def test_smoothed_random_phase_generates_srp_a_namelist(self):
+        self.use_common_design()
+        self.design["model"]["name"] = "gpe"
+        self.design["models"]["gpe"]["simulation"]["scenario"] = "smoothed_random_phase"
+        self.design["models"]["gpe"]["case"]["label"] = "srp_a"
+        output = self.generate()
+        case_path = output / "cases/case0001/case.yaml"
+        initial_input = case_path.with_name("input.nml").read_text(encoding="utf-8")
+        self.assertIn('initial_condition = "smoothed_random_phase"', initial_input)
+        self.assertIn("argle_enabled = .false.", initial_input)
+        case = load_yaml(case_path)
+        self.assertEqual(required_paths(case), [])
+        self.assertEqual(case["flow"]["type"], "smoothed_random_phase")
+        for axis in "xyz":
+            self.assertEqual(case["grid"][f"n{axis}"], 128)
+            self.assertEqual(case["grid"][f"{axis}_min"], 0.0)
+            self.assertAlmostEqual(case["grid"][f"{axis}_max"], 2 * math.pi)
+        gpe = case["physics"]["gpe"]
+        self.assertAlmostEqual(gpe["norm"], (2 * math.pi) ** 3)
+        self.assertEqual((gpe["alpha"], gpe["beta"]), (0.05, 40.0))
+        self.assertEqual((gpe["srp_coarse_points"], gpe["srp_phase_amplitude"]), (4, 8 * math.pi))
+        self.assertEqual((case["time"]["dt"], case["time"]["nsteps"], case["time"]["t_max"]),
+                         (1 / 1024, 8192, 8.0))
+        gpe.update(srp_phase_amplitude=13.5, srp_coarse_points=8, random_seed=2468)
+        case_path.write_text(json.dumps(case), encoding="utf-8")
+        manifest = output / "SolverLibrary/GPE/gp3d/solver_manifest.yaml"
+        _, namelist = render_case_input(case_path, manifest, "gpe", "cuda_mpi_cufftmp")
+        for expected in ('initial_condition = "smoothed_random_phase"',
+                         "srp_phase_amplitude = 13.5", "srp_coarse_points = 8",
+                         "argle_enabled = .false.", "imaginary_time = .false.",
+                         "random_seed = 2468", "use_cuda = .true.", "use_mpi = .true."):
+            self.assertIn(expected, namelist)
 
     def test_standalone_template_generates_complete_case_without_option_catalog(self):
         self.design = load_yaml(SCRIPT.parent / "legacy/RunEnvironment/environment.nse.linux.yaml")

@@ -16,8 +16,153 @@ module gp3d_initial_conditions
   public :: gp3d_imprint_random_vortex_rings
   public :: gp3d_add_random_phase_noise
   public :: gp3d_set_quantum_taylor_green
+  public :: gp3d_set_smoothed_random_phase
 
 contains
+
+  !> Kobayashi et al. (2021), Sec. 6.3. The first fine sample on each axis
+  !> is a coarse knot, including on the cell-centred grid used by the driver.
+  subroutine gp3d_set_smoothed_random_phase(state, grid, coarse_points, phase_amplitude, seed, density0)
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    type(gp3d_state_t), intent(inout) :: state
+    type(gp3d_grid_t), intent(in) :: grid
+    integer, intent(in) :: coarse_points, seed
+    real(dp), intent(in) :: phase_amplitude
+    real(dp), intent(in), optional :: density0
+
+    real(dp), allocatable :: coefficients(:,:,:), plane(:,:), row(:)
+    real(dp), allocatable :: pivots(:), coupling(:)
+    integer :: x_index(4,grid%nx), y_index(4,grid%ny), z_index(4)
+    real(dp) :: x_weight(4,grid%nx), y_weight(4,grid%ny), z_weight(4)
+    real(dp) :: amplitude, phase
+    integer :: n, i, j, k, d
+
+    n = coarse_points
+    if (n < 3 .or. n > min(grid%nx, grid%ny, grid%nz)) then
+      error stop "SRP coarse_points must be between 3 and the smallest grid dimension"
+    end if
+    if (.not. ieee_is_finite(phase_amplitude) .or. phase_amplitude < 0.0_dp) then
+      error stop "SRP phase amplitude must be finite and nonnegative"
+    end if
+    amplitude = 1.0_dp
+    if (present(density0)) then
+      if (.not. ieee_is_finite(density0) .or. density0 <= 0.0_dp) error stop "SRP density must be finite and positive"
+      amplitude = sqrt(density0)
+    end if
+    if (phase_amplitude <= 0.0_dp) then
+      state%psi = cmplx(amplitude, 0.0_dp, dp)
+      return
+    end if
+
+    ! All ranks draw the same coarse lattice in Fortran array order. Only
+    ! the last interpolation stage depends on the rank's z-slab.
+    allocate(coefficients(n,n,n), pivots(n-1), coupling(n-1))
+    call set_random_seed(seed)
+    call random_number(coefficients)
+    coefficients = 2.0_dp * coefficients - 1.0_dp
+
+    ! At a knot a cubic B-spline gives (c[i-1] + 4*c[i] + c[i+1])/6.
+    ! Factor the cyclic system once. Eliminating its final unknown leaves
+    ! an ordinary tridiagonal system with endpoint coupling (1,0,...,0,1).
+    pivots(1) = 4.0_dp
+    do i = 2, n - 1
+      pivots(i) = 4.0_dp - 1.0_dp / pivots(i-1)
+    end do
+    coupling = 0.0_dp
+    coupling(1) = 1.0_dp
+    coupling(n-1) = 1.0_dp
+    call solve_spline_tridiagonal(coupling, pivots)
+    do k = 1, n
+      do j = 1, n
+        call fit_periodic_spline(coefficients(:,j,k), pivots, coupling)
+      end do
+      do i = 1, n
+        call fit_periodic_spline(coefficients(i,:,k), pivots, coupling)
+      end do
+    end do
+    do j = 1, n
+      do i = 1, n
+        call fit_periodic_spline(coefficients(i,j,:), pivots, coupling)
+      end do
+    end do
+
+    do i = 1, grid%nx
+      call spline_stencil(i-1, grid%nx, n, x_index(:,i), x_weight(:,i))
+    end do
+    do j = 1, grid%ny
+      call spline_stencil(j-1, grid%ny, n, y_index(:,j), y_weight(:,j))
+    end do
+
+    ! Contract first in z and then in y, so each fine point only needs
+    ! four x coefficients. Per-thread scratch contains one coarse plane.
+    !$omp parallel if(gp3d_openmp_active) private(plane, row, z_index, z_weight, i, j, k, d, phase)
+    allocate(plane(n,n), row(n))
+    !$omp do schedule(static)
+    do k = 1, grid%local_nz
+      call spline_stencil(grid%k_start+k-2, grid%nz, n, z_index, z_weight)
+      plane = 0.0_dp
+      do d = 1, 4
+        plane = plane + z_weight(d) * coefficients(:,:,z_index(d))
+      end do
+      do j = 1, grid%ny
+        row = 0.0_dp
+        do d = 1, 4
+          row = row + y_weight(d,j) * plane(:,y_index(d,j))
+        end do
+        do i = 1, grid%nx
+          phase = phase_amplitude * dot_product(x_weight(:,i), row(x_index(:,i)))
+          state%psi(i,j,k) = amplitude * cmplx(cos(phase), sin(phase), dp)
+        end do
+      end do
+    end do
+    !$omp end do
+    deallocate(plane, row)
+    !$omp end parallel
+  end subroutine gp3d_set_smoothed_random_phase
+
+  pure subroutine solve_spline_tridiagonal(values, pivots)
+    real(dp), intent(inout) :: values(:)
+    real(dp), intent(in) :: pivots(:)
+    integer :: i, n
+
+    n = size(values)
+    do i = 2, n
+      values(i) = values(i) - values(i-1) / pivots(i-1)
+    end do
+    values(n) = values(n) / pivots(n)
+    do i = n-1, 1, -1
+      values(i) = (values(i) - values(i+1)) / pivots(i)
+    end do
+  end subroutine solve_spline_tridiagonal
+
+  pure subroutine fit_periodic_spline(values, pivots, coupling)
+    real(dp), intent(inout) :: values(:)
+    real(dp), intent(in) :: pivots(:), coupling(:)
+    integer :: m
+
+    m = size(values) - 1
+    values = 6.0_dp * values
+    call solve_spline_tridiagonal(values(:m), pivots)
+    values(m+1) = (values(m+1) - values(1) - values(m)) / (4.0_dp - coupling(1) - coupling(m))
+    values(:m) = values(:m) - coupling * values(m+1)
+  end subroutine fit_periodic_spline
+
+  pure subroutine spline_stencil(sample, n_fine, n_coarse, indices, weights)
+    integer, intent(in) :: sample, n_fine, n_coarse
+    integer, intent(out) :: indices(4)
+    real(dp), intent(out) :: weights(4)
+    integer :: cell, d
+    real(dp) :: coordinate, t, s
+
+    coordinate = real(sample, dp) * real(n_coarse, dp) / real(n_fine, dp)
+    cell = floor(coordinate)
+    t = coordinate - real(cell, dp)
+    s = 1.0_dp - t
+    do d = 1, 4
+      indices(d) = 1 + modulo(cell + d - 2, n_coarse)
+    end do
+    weights = [s**3, 4.0_dp - 6.0_dp*t**2 + 3.0_dp*t**3, 4.0_dp - 6.0_dp*s**2 + 3.0_dp*s**3, t**3] / 6.0_dp
+  end subroutine spline_stencil
 
   subroutine gp3d_set_quantum_taylor_green(state, grid, healing_length, winding, density0)
     ! 周期Taylor-Green対称性を持つ4本組の素渦を各格子点で合成する。

@@ -11,7 +11,7 @@ FrameWorkモノレポ内でNSE・GPE・ReactingFlowを管理するディレク�
 | `NSE` | 圧縮性Navier-Stokesソルバー | [`NSE/README.md`](NSE/README.md) |
 | `GPE` | Gross-Pitaevskiiソルバー | [`GPE/gp3d/README.md`](GPE/gp3d/README.md) |
 | `ReactingFlow` | 独立Fortran反応流ライブラリ。1D CFD等を実装、R4検証は未完了。2Dも開発中 | [状態・移行計画](ReactingFlow/README.md) |
-| `Shared` | 複数ソルバーから利用する共通資産 | 各マニフェストから参照 |
+| `NSE/reference` | 旧Fortranコード。衝撃波管とHITの実装を比較するための資料 | [参考ソース](NSE/reference/) |
 
 ## 標準運用
 

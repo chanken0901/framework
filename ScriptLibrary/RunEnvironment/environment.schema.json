@@ -310,6 +310,11 @@
           "type": "string",
           "minLength": 1
         },
+        "directory_name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "Optional folder name under destination.root. Takes precedence over automatic numbering."
+        },
         "case_index": {
           "type": "string",
           "minLength": 1
@@ -505,10 +510,12 @@
             "taylor_green",
             "hit",
             "uniform_flow",
+            "uniform_rest",
             "imported_turbulence",
             "shock_turbulence_interaction",
             "shock_tube_turbulence_interaction",
-            "quantum_taylor_green"
+            "quantum_taylor_green",
+            "smoothed_random_phase"
           ]
         },
         "grid": {
@@ -516,6 +523,9 @@
             "uniform",
             "sinh"
           ]
+        },
+        "hit_spectrum": {
+          "enum": ["johnsen", "pope"]
         },
         "viscosity": {
           "enum": [
@@ -543,6 +553,8 @@
           "type": "boolean"
         }
       },
+      "if": { "required": ["hit_spectrum"] },
+      "then": { "properties": { "scenario": { "const": "hit" } } },
       "additionalProperties": false
     }
   }

@@ -3,7 +3,7 @@
 [共通仕様に戻る](CASE_CONFIGURATION.md)
 
 多成分・熱力学・輸送・反応・面別境界の設定例です。
-完全な実行用テンプレートは [case_templates/](case_templates/) を参照してください。
+完全な実行用テンプレートは [case_templates/](../case_templates/) を参照してください。
 
 ## 機能と生成ファイル（Stage対応表）
 

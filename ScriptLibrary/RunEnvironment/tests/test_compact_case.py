@@ -9,8 +9,8 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from compact_case import compact_case_text
-from case_template_overlay import apply_template_overrides
+from generation.compact_case import compact_case_text
+from generation.case_template_overlay import apply_template_overrides
 from case_input import render_nse
 from yaml_support import load_yaml
 

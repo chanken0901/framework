@@ -58,13 +58,14 @@ class SutherlandInputTests(unittest.TestCase):
                     self.assertEqual(params['viscosity_temperature_ref'], .714285714285)
                     self.assertEqual(params['sutherland_ratio'], .5)
 
-    def test_fh_requires_explicit_constant(self):
+    def test_fh_supports_default_sutherland(self):
         self.case['physics']['nse']['reynolds_number'] = 100.
         self.case['numerics']['viscous_scheme'] = 'central6'
         self.case['physics']['fluctuating_hydrodynamics'] = {
             'model':'landau_lifshitz', 'boltzmann_number':1.e-8, 'seed':42}
-        with self.assertRaisesRegex(CaseInputError,'constant'):
-            render_nse(self.case,self.manifest,'cpu_mpi')
+        text = render_nse(self.case, self.manifest, 'cpu_mpi')
+        self.assertIn('viscosity_model = "sutherland"', text)
+        self.assertIn('fh_enabled = .true.', text)
 
 if __name__ == '__main__':
     unittest.main()

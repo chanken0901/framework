@@ -1,9 +1,16 @@
 # 外部実行環境ジェネレーター
 
+| 作業 | 開く場所 |
+|---|---|
+| 実行環境を作る | [環境設計書](environment.yaml)を編集し、[prepare_environment.py](prepare_environment.py)で生成する |
+| 生成したケースの条件を変える | 生成先の `cases/<case_id>/case.yaml` を編集し、`python tools/run_case.py --prepare` で入力を更新する。[ケース設定の仕様](docs/CASE_CONFIGURATION.md) |
+| ケース生成の仕組みを変更する | [生成処理](generation/)と[モデル別ひな型](case_templates/) |
+| 入力の検証やプロファイル選択を変更する | [ケース処理](case_support/)と[ソルバー入力への変換](case_input.py) |
+
 各例で`$framework`を設定するときは、各自のFrameWorkのクローン先のルートで実行します。`--framework-root`でそのクローンをコピー元に指定します。
 
-新規の実行環境は、GPEとNSEで共通の[environment.yaml](environment.yaml)を使います。`model.name` に `gpe` または `nse` を指定し、配置先、機械設定、並列方式、計算の種類を同じ設計書に記入します。具体的な数値条件と結果の出力先は生成された `case.yaml` に記入します。
-[共通設計書の使い方](ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。
+新規の実行環境は、GPEとNSEで共通の[environment.yaml](environment.yaml)を使います。`model.name` でモデル、`models.<モデル>.simulation` で計算の種類・手法、`parallel` で並列方式を選びます。`source.framework_root`・`destination.root`・`target.machine_profile` にコピー元・生成先・機材設定ファイルのパスを直接記入します。格子数、時間刻み、実行時のランク数、結果の出力先は、生成された `case.yaml` に記入します。
+[共通設計書の使い方](docs/ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。
 
 ケースの編集資料は`cases/<case_id>/docs/README.md`から参照する。
 `case.yaml`と同じ階層に`docs/`が生成され、詳細テンプレート、共通仕様、
@@ -33,7 +40,7 @@ OpenMP単独は`../legacy/RunEnvironment/environment.nse_multicomponent.openmp.y
 設定とWindows/Linux手順は[多成分並列計算](../../SolverLibrary/NSE/docs/legacy-multicomponent/NSE_MULTICOMPONENT_PARALLEL.md)を参照。
 
 ケース設定の分割形式、従来形式との互換性、`resolved_case.yaml`については
-[`CASE_CONFIGURATION.md`](CASE_CONFIGURATION.md)を参照してください。新しい多成分ケースは
+[`CASE_CONFIGURATION.md`](docs/CASE_CONFIGURATION.md)を参照してください。新しい多成分ケースは
 必要な拡張だけを`config/*.yaml`として生成します。
 
 多成分・反応流拡張のStage 0検証環境には
@@ -90,7 +97,10 @@ Strang分割に限定されます。境界と出力の詳細は
 
 > OS固有の操作はWindows（PowerShell）とLinux（bash）を併記します。共通のパス、Python、CMake、MPIの対応表は[`../../docs/WINDOWS_LINUX_COMMANDS.md`](../../docs/WINDOWS_LINUX_COMMANDS.md)を参照してください。
 
-NSEの`case.yaml`では`numerics.convective_scheme`に`keep2`、`keep6`、
+## 単成分NSEの対流流束
+
+新規ケースは `environment.yaml` の `models.nse.simulation.convection` で選びます。KEEP6とWENO5-Z/Roeのハイブリッドは `hybrid_keep6_weno5z` です。
+生成したNSEの`case.yaml`では`numerics.convective_scheme`に`keep2`、`keep6`、
 `weno5z_roe`、`hybrid`を指定できる。ハイブリッド構成例は次のとおり。
 
 ```yaml
@@ -116,7 +126,7 @@ numerics:
 生成後のビルド設計書で`NSE_ENABLE_CUDA_AWARE_MPI: true`を追加し、実行時に
 `NSE_CUDA_MPI_TRANSPORT=device`を指定する。CUDA対応Open MPIが必要で、MS-MPIでは従来のstaged経路を使用する。
 
-新規のNSE実行環境は、CPU/MPI版、単一GPU版、MPI＋CUDA版とも [共通設計書](environment.yaml)をコピーして作ります。`model.name` に `nse` を指定し、`parallel` でMPI、OpenMP、CUDAを選びます。CUDAを使用する機材のパスは `target.machine.libraries` に記入します。[共通設計書の手順](ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。
+新規のNSE実行環境は、CPU/MPI版、単一GPU版、MPI＋CUDA版とも [共通設計書](environment.yaml)をコピーして作ります。`model.name` に `nse` を指定し、`parallel` でMPI、OpenMP、CUDAを選びます。CUDAを使用する機材のパスは 選択した機材プロファイルの `libraries` に記入します。[共通設計書の手順](docs/ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。
 
 ```powershell
 $framework = (Get-Location).Path
@@ -140,7 +150,7 @@ mkdir -p "$designs"
 cp -i "$tool/environment.yaml" "$design"
 ```
 
-コピーした設計書を次のように変更します。
+コピーした設計書の既存項目を変更します。Windowsでユーザーフォルダに生成する場合は `target.machine_profile` に `ScriptLibrary/BuildSolver/machine_profiles/windows_gnu_msmpi.yaml`、`destination.root` に `~/ResearchRuns`、`destination.case_index` に `~/ResearchRuns/case_index.csv` を記入します。以下は単一GPUの場合です。
 
 ```yaml
 model:
@@ -237,7 +247,7 @@ numerics:
 
 ## GPEとNSEを同じ手順で実行する
 
-[共通設計書の使い方](ENVIRONMENT_V2.md#新規作成とケース編集)に従って、`model.name` を選び、実行環境を生成します。
+[共通設計書の使い方](docs/ENVIRONMENT_V2.md#新規作成とケース編集)に従って、`model.name` を選び、実行環境を生成します。
 自動採番を有効にすると、モデルに応じて `gpe_caseNNNN` または `nse_caseNNNN` ができます。
 生成されたケースの `case.yaml` を編集し、どちらも実行環境ルートで `tools/run_case.py` を使って検証・ビルド・実行します。
 MPIプロセス数とOpenMPスレッド数は、生成された `case.yaml` の `solver` に設定します。
@@ -394,17 +404,16 @@ python3 ./tools/postprocess_case.py --task all
 3. Fortranモジュール依存関係を検査する。
 4. FrameWork外へソース、CMake、共通ビルダー、machine設定をコピーする。
 5. `SetupCase/create_case_from_template.py`でcaseを生成する。
-6. `case.yaml`から`input.dat`または`input.nml`を生成する。
+6. 条件が揃っていれば `case.yaml` から `input.dat` または `input.nml` を生成する。`__REQUIRED__` が残るケースは生成後に値を記入し、実行環境ルートで `python tools/run_case.py --prepare` を実行する。
 7. FrameWork外側の共通`case_index.csv`へcase条件を登録する。
 8. 搬送元、SHA-256、Gitコミットを`provenance.json`へ記録する。
 9. ローカルコピーだけを使ってビルド・実行する。
 
-## 旧形式の設計書と選択肢カタログ
+## 利用場所・機材のプリセットと旧形式の選択肢
 
-`source`、`destination`、`model`、`target`、`case`、`execution`、
-`scheduler`、`archive`は、`environment_options.yaml`に登録されたIDで
-選択できます。現在の全候補、上書き規則、候補の追加方法は
-[`ENVIRONMENT_OPTIONS.md`](ENVIRONMENT_OPTIONS.md)にまとめています。
+標準ひな型はパスを直接指定します。以下の選択肢の一覧は `select` を使う既存設計書の確認にも使えます。
+バージョン2のケースは `models.<モデル>.simulation.scenario` で選びます。旧形式での `select.case` の使い方を含む全候補、上書き規則、候補の追加方法は
+[`ENVIRONMENT_OPTIONS.md`](docs/ENVIRONMENT_OPTIONS.md)にまとめています。
 
 ```powershell
 python .\prepare_environment.py .\environment.yaml --list-options
@@ -418,7 +427,7 @@ python3 ./prepare_environment.py ./environment.yaml --list-options
 python3 ./prepare_environment.py ./environment.yaml --list-options model
 ```
 
-設計書では次のように選びます。
+以下は `select.case` を使うバージョン1設計書の抜粋です。現行の共通設計書の記入例は[モデルの変更](#モデルの変更)を参照してください。
 
 ```yaml
 select:
@@ -442,13 +451,14 @@ parallel:
 
 ## ワークステーション
 
-[共通設計書](environment.yaml)をコピーし、`source.framework_root`、`destination.root`、`destination.case_index` に実際のパスを記入します。作業手順は[環境設計書の手順](ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。
+[共通設計書](environment.yaml)をコピーし、`source.framework_root` にFrameWorkのパスを、`destination.root` と `destination.case_index` に保存先のパスを書きます。作業手順は[環境設計書の手順](docs/ENVIRONMENT_V2.md#新規作成とケース編集)を参照してください。
 
 `destination.auto_case_number: true` では、既存の実行環境とアーカイブを調べてモデルごとに最初の空き番号を割り当てます。
+フォルダ名を付ける場合は `destination.directory_name` を記入します。`destination.root` の下に指定名で生成されます。
 新規の実行環境の登録先は、設計書の `destination.case_index` で指定する共通台帳です。
 
 各実行環境の`cases`には個別の`case_index.csv`を置きません。共通台帳は
-新規作成時は固定の概要列を持ちます。詳細条件は[比較CSV](CASE_INDEX.md)として
+新規作成時は固定の概要列を持ちます。詳細条件は[比較CSV](docs/CASE_INDEX.md)として
 必要なときに出力します。既存の全列台帳は明示的に再構築するまで従来形式を保ちます。`case_key`は`gpe:case0002`のようにモデル名と
 case番号を組み合わせ、モデル間で同じcase番号を使用しても区別します。
 
@@ -540,12 +550,17 @@ CUDA版の入力が混在しないよう、不一致はエラーになります�
 
 ## モデルの変更
 
-NSE:
+以下は共通設計書バージョン2の抜粋です。同じキーがある箇所を編集します。単成分NSEでHIT、Popeスペクトル、KEEP6とWENO5-Z/Roeのハイブリッドを選ぶ例を示します。
 
 ```yaml
-select:
-  model: nse
-  case: nse_case
+model:
+  name: nse
+models:
+  nse:
+    simulation:
+      scenario: hit
+      hit_spectrum: pope
+      convection: hybrid_keep6_weno5z
 
 parallel:
   use_mpi: true
@@ -553,18 +568,7 @@ parallel:
   use_cuda: false
 ```
 
-NSEの流れ場はenvironment設計書では分けません。生成後の
-`cases/caseNNNN/case.yaml`にある`flow.type`を変更します。
-
-```yaml
-flow:
-  type: taylor_green
-```
-
-分散FFTでHIT初期条件を生成する場合も、environment設計書へ特殊profileを
-追加する必要はありません。CPU/MPI環境には通常版と2DECOMP&FFT版が同梱され、
-`run_case.py`が`case.yaml`から必要なprofileを自動選択します。生成後の
-`case.yaml`だけを次のように変更します。
+生成先の `cases/<case_id>/case.yaml` には `flow.type: hit`、`flow.hit.spectrum.type: pope`、`numerics.convective_scheme: hybrid` が入ります。CPU/MPIでは `run_case.py` が分散FFT初期化に必要な2DECOMP&FFT版を選びます。次は生成済みHITケースの `flow` の例です。格子・時間などの必須欄も埋めてください。ハイブリッドのセンサーや既存ケースの対流流束は[単成分NSEの対流流束](#単成分nseの対流流束)で示した `numerics` に設定します。
 
 ```yaml
 flow:
@@ -700,12 +704,15 @@ forcing:
 未登録の`type`、方式固有ブロック内の未知のキー、新旧形式の混在は
 `python tools/run_case.py --prepare`でエラーになります。
 
-GPE:
+GPEの量子Taylor–Green渦の例です。平滑ランダム位相から実時間発展を始める場合は `scenario: smoothed_random_phase` を選びます。
 
 ```yaml
-select:
-  model: gpe
-  case: gpe_quantum_taylor_green
+model:
+  name: gpe
+models:
+  gpe:
+    simulation:
+      scenario: quantum_taylor_green
 
 parallel:
   use_mpi: true
@@ -725,7 +732,7 @@ CUDA併用で選ぶと`cuda_mpi_cufftmp_pencil`が自動選択されます。
 
 ## スパコン
 
-[共通設計書](environment.yaml)にスパコン用の `target.machine` と `scheduler`、転送用の `archive` を記入します。アーカイブの生成と転送は[外部実行環境の手順書 第13章](../../docs/guides/外部実行環境_生成・ビルド・実行手順書.md#13-スパコンでの実行)を参照してください。展開した環境の `cases/<case_id>/case.yaml` で計算条件を入力してから、入力生成・ビルド・ジョブ投入を行います。
+[共通設計書](environment.yaml)にスパコン用の機材設定ファイルを指す `target.machine_profile` と `scheduler`、転送用の `archive` を記入します。アーカイブの生成と転送は[外部実行環境の手順書 第13章](../../docs/guides/外部実行環境_生成・ビルド・実行手順書.md#13-スパコンでの実行)を参照してください。展開した環境の `cases/<case_id>/case.yaml` で計算条件を入力してから、入力生成・ビルド・ジョブ投入を行います。
 
 ビルドは利用機関が許可するログインノード、ビルドノード、またはインタラクティブジョブで
 1回実行します。標準の`submit.slurm`は`python3 tools/run_case.py --run`だけを実行し、
@@ -760,7 +767,7 @@ python3 "$tool/prepare_environment.py" --framework-root "$framework" "$design" -
 実行前に計算・編集を終了してください。新環境を一時領域で生成してから旧環境を
 `.environment-backups/`へ退避し、切り替えます。生成失敗時は旧環境を残します。
 生成済みマーカーのないフォルダは置換しません。自動採番では対象番号の指定が必須です。
-更新対象・保持対象・必要な空き容量は[バージョン2の手順](ENVIRONMENT_V2.md)を参照。
+更新対象・保持対象・必要な空き容量は[バージョン2の手順](docs/ENVIRONMENT_V2.md)を参照。
 直接の出力先指定には`--output <path> --update`または`--output <path> --replace`を使います。
 
 ## NSEの平面衝撃波–乱流干渉

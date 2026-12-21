@@ -403,6 +403,10 @@ target_link_libraries(${GP3D_EXECUTABLE_NAME} PRIVATE gp3d)
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(gp3d_test_srp tests/test_srp.f90)
+  target_link_libraries(gp3d_test_srp PRIVATE gp3d)
+  add_test(NAME srp_periodic_spline COMMAND gp3d_test_srp)
+
   add_executable(gp3d_test_restart_slf tests/test_restart_slf.f90)
   target_link_libraries(gp3d_test_restart_slf PRIVATE gp3d)
   add_test(NAME restart_slf_roundtrip

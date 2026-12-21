@@ -122,7 +122,7 @@ python3 -m pip install pyyaml numpy
 ## 6. 外部実行環境を生成する
 
 FrameWorkのクローン先のルートで実行します。WindowsとLinuxは同じ[共通設計書](../ScriptLibrary/RunEnvironment/environment.yaml)を使用します。
-コピーを開いて `model.name` に `gpe` または `nse` を設定します。`source.framework_root` と `destination` に実際の絶対パスを記入します。生成後は `cases/<case_id>/case.yaml` を開き、数値条件と計算結果の出力先 `output.directory` を指定します。WindowsのコンパイラやMPIの設定は、[共通設計書の手順](../ScriptLibrary/RunEnvironment/ENVIRONMENT_V2.md#windowsの場合)に従って `target.machine` に記入します。
+コピーを開いて `model.name` を `gpe` または `nse` にします。Windowsでは `select.target: windows_gnu_msmpi` と `select.destination: windows_research_runs` を選び、Linuxでは研究室の登録値を使います。生成後は `cases/<case_id>/case.yaml` に数値条件と結果の保存先を指定します。[共通設計書の手順](../ScriptLibrary/RunEnvironment/docs/ENVIRONMENT_V2.md#windowsの場合)
 
 ### Windows（PowerShell）
 
@@ -133,7 +133,7 @@ New-Item -ItemType Directory -Path $designs -Force | Out-Null
 $design = Join-Path $designs 'environment.yaml'
 Copy-Item "$tool\environment.yaml" $design -Confirm
 notepad $design
-python "$tool\prepare_environment.py" $design --dry-run
+python "$tool\prepare_environment.py" $design --framework-root "$PWD" --dry-run
 ```
 
 ### Linux（bash）
@@ -147,14 +147,14 @@ mkdir -p "$designs"
 design="$designs/environment.yaml"
 cp -i "$tool/environment.yaml" "$design"
 nano "$design"
-python3 "$tool/prepare_environment.py" "$design" --dry-run
+python3 "$tool/prepare_environment.py" "$design" --framework-root "$PWD" --dry-run
 ```
 
-ドライランでモデルと実行環境の生成先を確認し、`--dry-run` を外して生成します。
+ドライランでモデル、機材プロファイル、生成先、台帳のパスを確認し、`--dry-run` を外して生成します。
 
 ## 7. 入力生成、検証、ビルド、テスト、実行
 
-生成済み実行環境のルートへ移動して実行します。
+生成済み実行環境のルートへ移動して実行します。先に `cases/<case_id>/case.yaml` の `__REQUIRED__` を埋めます。`--prepare` でNSEの `input.dat` またはGPEの `input.nml` を作り、設計書で選んだOS上で `--validate-only` を実行します。[条件の編集例](guides/計算条件設計書_編集の手引き.md)
 
 ### Windows（PowerShell）
 

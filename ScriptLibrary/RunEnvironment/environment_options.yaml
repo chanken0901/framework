@@ -5,6 +5,10 @@ allow_override: false
 
 options:
   source:
+    research_share:
+      label: 研究室共有のFrameWork
+      values:
+        framework_root: /mnt/research-share/FrameWork
     framework_relative:
       label: ツール基準のフレームワーク
       description: 設計書をRunEnvironment内に置く場合に、ローカルFrameWorkを相対参照する。
@@ -31,6 +35,14 @@ options:
         model_catalog: ScriptLibrary/BuildSolver/model_catalog.yaml
 
   destination:
+    research_share:
+      label: 研究室共有のResearchRuns
+      values:
+        root: /mnt/research-share/ResearchRuns
+        case_index: /mnt/research-share/ResearchRuns/case_index.csv
+        auto_case_number: true
+        case_number_width: 4
+        case_number_start: 1
     windows_research_runs:
       label: WindowsローカルのResearchRuns
       description: Windowsユーザープロファイル以下へ実行環境を生成する。
@@ -281,6 +293,20 @@ options:
         id: case0001
         label: qtgv_baseline
         description: Quantum Taylor-Green baseline
+        project_name: GPEResearch
+        data_root: results
+
+    gpe_smoothed_random_phase:
+      label: GPE平滑ランダム位相
+      description: 実時間発展を行うSRP_aベンチマークのcaseを生成する。
+      requires:
+        model.name: gpe
+      values:
+        create: true
+        template: ScriptLibrary/RunEnvironment/case_templates/gpe_smoothed_random_phase.yaml
+        id: case0001
+        label: srp_a
+        description: Smoothed random phase benchmark SRP_a
         project_name: GPEResearch
         data_root: results
 

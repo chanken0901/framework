@@ -7,6 +7,7 @@
 | --- | --- | --- |
 | `ScriptLibrary/Git/manage_*.py`、`library_repositories.yaml` | `Git/` | 旧分離リポジトリ運用。現行モノレポへ適用しない |
 | `ScriptLibrary/SetupResearch/` | `SetupResearch/` | 旧schema-driven研究プロジェクト生成 |
+| `SolverLibrary/setup_github_project.py` | [SetupResearch/setup_github_project.py](SetupResearch/setup_github_project.py) | 旧研究プロジェクトのGitHub初期設定 |
 | `ScriptLibrary/SetupCase/setup_solverlibrary_github.py` | `SetupCase/` | 旧SolverLibrary単独リポジトリ作成 |
 
 移動に伴うSetupCaseへの参照は補正しました。旧Git/GitHubツールの変更操作は

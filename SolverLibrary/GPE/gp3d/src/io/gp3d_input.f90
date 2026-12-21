@@ -9,7 +9,7 @@ module gp3d_input
   use gp3d_initial_conditions, only: gp3d_set_uniform_vortex_line, &
     gp3d_set_thomas_fermi_vortex_line, gp3d_imprint_vortex_ring, &
     gp3d_imprint_random_vortex_lines, gp3d_imprint_random_vortex_rings, &
-    gp3d_add_random_phase_noise, gp3d_set_quantum_taylor_green
+    gp3d_add_random_phase_noise, gp3d_set_quantum_taylor_green, gp3d_set_smoothed_random_phase
   use gp3d_io, only: gp3d_output_config_t, gp3d_output_config_from_grid
   use gp3d_restart, only: gp3d_restart_info_t, gp3d_restart_requested, gp3d_restart_load
   use gp3d_mpi, only: gp3d_mpi_t
@@ -147,6 +147,8 @@ contains
     real(dp) :: argle_dtau, argle_tolerance
     integer :: vortex_charge, tangle_nlines, tangle_nrings, random_seed, tg_winding
     integer :: argle_steps, argle_output_every
+    integer :: srp_coarse_points
+    real(dp) :: srp_phase_amplitude
     logical :: imaginary_time, argle_enabled, argle_write_seed
     logical :: use_dimensionless_parameters, tg_auto_winding
     integer :: unit, ios
@@ -156,6 +158,7 @@ contains
       g, sigma0, wx, wy, wz, hbar, mass, norm, imaginary_time, &
       mu, healing_length, vortex_charge, vortex_x0, vortex_y0, ring_radius, ring_z0, phase_noise, &
       tangle_nlines, tangle_nrings, ring_radius_min, ring_radius_max, random_seed, &
+      srp_coarse_points, srp_phase_amplitude, &
       tg_velocity_amplitude, tg_winding, tg_auto_winding, &
       argle_enabled, argle_write_seed, argle_steps, argle_output_every, &
       argle_dtau, argle_tolerance
@@ -185,6 +188,8 @@ contains
     ring_radius_min = cfg%ring_radius_min
     ring_radius_max = cfg%ring_radius_max
     random_seed = cfg%random_seed
+    srp_coarse_points = cfg%srp_coarse_points
+    srp_phase_amplitude = cfg%srp_phase_amplitude
     tg_velocity_amplitude = cfg%tg_velocity_amplitude
     tg_winding = cfg%tg_winding
     tg_auto_winding = cfg%tg_auto_winding
@@ -228,6 +233,8 @@ contains
     cfg%ring_radius_min = ring_radius_min
     cfg%ring_radius_max = ring_radius_max
     cfg%random_seed = random_seed
+    cfg%srp_coarse_points = srp_coarse_points
+    cfg%srp_phase_amplitude = srp_phase_amplitude
     cfg%tg_velocity_amplitude = tg_velocity_amplitude
     cfg%tg_winding = tg_winding
     cfg%tg_auto_winding = tg_auto_winding
@@ -245,6 +252,14 @@ contains
     type(gp3d_model_config_t), intent(inout) :: model_cfg
 
     call gp3d_read_common_input(filename, run_cfg)
+    if (run_cfg%initial_condition == "smoothed_random_phase") then
+      ! Paper SRP starts in an untrapped box at unit density. Explicit /gpe/ values take precedence.
+      model_cfg%norm = run_cfg%lx * run_cfg%ly * run_cfg%lz
+      model_cfg%imaginary_time = .false.
+      model_cfg%wx = 0.0_dp
+      model_cfg%wy = 0.0_dp
+      model_cfg%wz = 0.0_dp
+    end if
     call gp3d_read_gpe_input(filename, model_cfg)
   end subroutine gp3d_read_all_inputs
 
@@ -316,7 +331,9 @@ contains
       if (model_cfg%phase_noise > 0.0_dp) then
         call gp3d_add_random_phase_noise(state, model_cfg%phase_noise, grid, model_cfg%random_seed)
       end if
-      if (.not. (is_taylor_green_name(run_cfg%initial_condition) .and. model_cfg%argle_enabled)) then
+      ! SRP already has the requested constant density, even if extra phase noise was specified.
+      if (run_cfg%initial_condition /= "smoothed_random_phase" .and. &
+          .not. (is_taylor_green_name(run_cfg%initial_condition) .and. model_cfg%argle_enabled)) then
         call gp3d_normalize(state, grid, params%norm, mpi)
       end if
     end if
@@ -351,6 +368,10 @@ contains
     integer :: tg_winding
 
     select case (trim(name))
+    case ("smoothed_random_phase")
+      if (cfg%argle_enabled) error stop "smoothed_random_phase is incompatible with Taylor-Green ARGLE"
+      call gp3d_set_smoothed_random_phase(state, grid, cfg%srp_coarse_points, cfg%srp_phase_amplitude, &
+        cfg%random_seed, density0=cfg%norm / (grid%lx * grid%ly * grid%lz))
     case ("gaussian", "Gaussian", "GAUSSIAN")
       call gp3d_set_gaussian_initial_state(state, grid, cfg%sigma0, cfg%sigma0, cfg%sigma0)
     case ("uniform_vortex", "vortex_uniform")

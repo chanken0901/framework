@@ -55,6 +55,26 @@ NSEとGPEを同じ入口からビルド・実行する場合は、フレーム�
 `cuda_mpi_cufftmp_pencil`（ペンシル）として独立しているため、
 既存のCPU版および単一GPU版で使用しているケースYAMLの形式を維持できます。
 
+## SRP初期条件による実時間計算
+
+環境設計書で `models.gpe.simulation.scenario: smoothed_random_phase` を選ぶと、
+KobayashiらのSRP_aに対応する入力を生成します。粗格子の各点に
+`[-srp_phase_amplitude, +srp_phase_amplitude]` の一様乱数を与え、3軸に沿って周期三次スプラインで
+位相θを補間します。初期波動関数は ψ = exp(iθ)、密度は全点で1です。
+渦は実時間発展中に生成されます。[SRP_aケーステンプレート](../../../ScriptLibrary/RunEnvironment/case_templates/gpe_smoothed_random_phase.yaml)、
+[Kobayashi et al., 2021, §§6.3・7.3](https://doi.org/10.1016/j.cpc.2020.107579)
+
+SRP_aは一辺2πの周期箱、128³点、α = 0.05、β = 40、粗格子4³点、位相振幅8πラジアン、
+Δt = 1/1024で、8192ステップが終了時刻8に対応します。`random_seed` を指定すると
+同一ビルドでMPI分割数によらず同じ場を生成します。各rankが担当するzスラブをホストで一度初期化し、
+GPU版は通常のアップロード後に実時間発展へ進みます。
+
+namelistを直接書く場合は `&simulation` の `initial_condition = "smoothed_random_phase"` と
+`&gpe` の `use_dimensionless_parameters = .true., alpha = 0.05, beta = 40.0` を指定します。
+SRPでは外部ポテンシャルと虚時間発展は既定で無効です。`norm` を明示すると初期密度は
+`norm / (lx*ly*lz)` になります。`srp_coarse_points` は各軸の粗格子点数で、
+3以上かつ最小の格子辺長（点数）以下を指定できます。
+
 ## スラブ分割とペンシル分割
 
 GPEのCPU/MPI版とMPI/cuFFTMp版は、environment設計書の

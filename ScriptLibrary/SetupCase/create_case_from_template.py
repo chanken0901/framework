@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -362,6 +363,11 @@ def main() -> int:
     }
 
     template_text = template_path.read_text(encoding="utf-8")
+    template_text = re.sub(
+        r"(?m)^(case_id:[ \t]*)\{\{case_id\}\}(?=[ \t]*(?:#|$))",
+        lambda match: match[1] + json.dumps(case_id, ensure_ascii=False),
+        template_text,
+    )
     case_yaml_text = replace_placeholders(template_text, mapping)
     try:
         config_documents = render_config_templates(

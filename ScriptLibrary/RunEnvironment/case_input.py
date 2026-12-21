@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from case_configuration import (
+from case_support.case_configuration import (
     CaseConfigurationError,
     resolve_case_configuration,
     write_resolved_case,
@@ -117,6 +117,8 @@ GPE_KEYS = (
     "ring_radius_min",
     "ring_radius_max",
     "random_seed",
+    "srp_coarse_points",
+    "srp_phase_amplitude",
     "tg_velocity_amplitude",
     "tg_winding",
     "tg_auto_winding",
@@ -665,6 +667,10 @@ def _resolve_nse_hit(case: dict[str, Any]) -> dict[str, Any]:
         if selected.get(source) not in {None, ""}:
             values[target] = selected[source]
     values["hit_integral_length"] = length
+    if "hit_isotropy_tolerance" in values:
+        values["hit_isotropy_tolerance"] = _finite_float(
+            values["hit_isotropy_tolerance"], "flow.hit.isotropy_tolerance"
+        )
 
     if spectrum_type == "johnsen":
         ratio = _positive_float(
@@ -1636,6 +1642,10 @@ def _resolve_nse_forcing(case: dict[str, Any], resolved_nse: dict[str, Any] | No
         value = selected.get(source)
         if value not in {None, ""}:
             values[target] = value
+    if "forcing_denominator_floor" in values:
+        values["forcing_denominator_floor"] = _finite_float(
+            values["forcing_denominator_floor"], "forcing.petersen_livescu.denominator_floor"
+        )
     return values
 
 
@@ -1831,6 +1841,7 @@ def _common_values(
         initial_condition = _canonical_selector(initial_condition)
         initial_condition = {
             "tgv": "taylor_green",
+            "uniform_rest": "uniform_flow",
             "taylor_green_vortex": "taylor_green",
             "hit": "hit_spectral",
             "homogeneous_isotropic_turbulence": "hit_spectral",
@@ -2037,6 +2048,9 @@ def render_nse(
                     break
     if "cfl" not in nse:
         nse["cfl"] = nested(case, "time.cfl")
+    for key in ("small_rho", "small_p"):
+        if nse.get(key) not in (None, ""):
+            nse[key] = _finite_float(nse[key], f"physics.nse.{key}")
     nse.setdefault("viscosity_model", "sutherland")
     nse["viscosity_model"] = _canonical_selector(str(nse["viscosity_model"]))
     if nse["viscosity_model"] not in {"constant", "sutherland"}:
@@ -2220,13 +2234,17 @@ def render_nse(
     common = _common_values(case, "NSE", use_mpi, use_openmp, backend)
     uniform_state = None
     if dict(common)["initial_condition"] == "uniform_flow":
-        rho, velocity, pressure = _nse_primitive_state(
-            _required(case, "flow.uniform_state"), "flow.uniform_state")
+        state = _mapping(_required(case, "flow.uniform_state"), "flow.uniform_state")
+        if flow_type == "uniform_rest":
+            state = {"velocity": [0.0, 0.0, 0.0], **state}
+        rho, velocity, pressure = _nse_primitive_state(state, "flow.uniform_state")
+        if flow_type == "uniform_rest" and any(velocity):
+            raise CaseInputError("flow.type=uniform_rest requires zero velocity")
         if rho <= nse.get("small_rho", 1e-12) or pressure <= nse.get("small_p", 1e-12):
             raise CaseInputError("flow.uniform_state density and pressure must exceed solver floors")
         uniform_state = [rho, *velocity, pressure]
     elif nested(case, "flow.uniform_state") is not None:
-        raise CaseInputError("flow.uniform_state requires flow.type=uniform_flow")
+        raise CaseInputError("flow.uniform_state requires flow.type=uniform_flow or uniform_rest")
     restart = _mapping(case.get("restart", {}), "restart")
     if set(restart) - {"file"}:
         raise CaseInputError("NSE restart accepts only restart.file")
@@ -3794,7 +3812,7 @@ def render_case_input(
 ) -> tuple[str, str]:
     configuration = resolve_case_configuration(case_path)
     case = configuration.document
-    from case_placeholders import required_paths
+    from case_support.case_placeholders import required_paths
     pending = required_paths(case)
     if pending:
         raise CaseInputError(

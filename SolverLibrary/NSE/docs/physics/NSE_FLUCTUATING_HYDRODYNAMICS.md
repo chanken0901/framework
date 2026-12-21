@@ -6,6 +6,7 @@
 反応や化学種は不要。無効時は従来NSEの演算経路を維持する。
 
 - 対応：直交一様格子・方向分離sinh不等間隔格子、周期／無反射境界、CPU MPI/OpenMP、CUDA／MPI+CUDA、固定／CFL可変時間刻み。
+- 初期値の平衡試験には、共通環境設計で `scenario: uniform_rest` を選ぶ。生成されたケースの `flow.uniform_state` で密度と圧力を指定する。速度は全セル・全方向で厳密にゼロとなる。
 - 未対応：鏡像／固定値境界との揺らぎ、一般座標、多成分・反応流への揺らぎ追加。
 - 無反射面の熱浴は粘性・熱伝導演算に対するもの。特性無反射による音響散逸の補償雑音は未実装。
 - 有効時は粘性・熱伝導を専用の前進勾配／随伴発散演算子に置換する。
@@ -332,6 +333,8 @@ MPI有効時はMPIライブラリも用意する。生成後の`run_case.py`の�
 GPUの選択・MPI起動設定は[NSEビルド手順](../usage/NSE_BUILD_AND_RUN.md)も参照する。
 
 ## テスト
+
+揺動流体力学を有効にする環境設計では、粘性モデルに `constant` または `sutherland` を選び、`fluctuating_hydrodynamics: true` とする。`uniform_rest` は密度と圧力が一様で流速がゼロの初期状態を生成し、均一静止状態からの短時間の雑音応答や統計試験に使用できる。ケースの `physics.fluctuating_hydrodynamics.boltzmann_number` は無次元化した値を指定する。物理定数 (k_B) を直接代入しない。
 
 `nse_mapped_fluctuating`はセル幅／KEEP6 metricの両方について、重み付き保存則と
 線形化した運動量・熱の散逸／雑音共分散を検証する。
