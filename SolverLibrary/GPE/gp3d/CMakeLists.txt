@@ -120,8 +120,8 @@ set(GP3D_MAIN_SOURCE src/main/main.f90)
 if(GPU_BACKEND STREQUAL "cuda" OR GPU_BACKEND STREQUAL "cufftmp")
   # GNU Fortran and MSVC-hosted nvcc use different executable linkers on Windows.
   # CUDA is built as a bridge library, so compiler checks only need a static archive.
-  set(GP3D_FORTRAN_ARCHIVER "${CMAKE_AR}")
   if(GPU_BACKEND STREQUAL "cuda" AND WIN32)
+    set(GP3D_FORTRAN_ARCHIVER "${CMAKE_AR}")
     find_program(GP3D_MSVC_LIBRARIAN NAMES lib.exe REQUIRED)
     get_filename_component(GP3D_MSVC_BIN_DIR
       "${GP3D_MSVC_LIBRARIAN}" DIRECTORY)
@@ -129,8 +129,10 @@ if(GPU_BACKEND STREQUAL "cuda" OR GPU_BACKEND STREQUAL "cufftmp")
       HINTS "${GP3D_MSVC_BIN_DIR}" NO_DEFAULT_PATH REQUIRED)
     find_program(GP3D_MSVC_RESOURCE_COMPILER NAMES rc.exe REQUIRED)
     set(CMAKE_AR "${GP3D_MSVC_LIBRARIAN}")
+    # Only Windows needs the mixed-linker workaround. On Linux keep the
+    # toolchain default: CMake 3.28 drops ranlib in CUDA-only archive probes.
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
   endif()
-  set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
   if(GPU_BACKEND STREQUAL "cufftmp")
     enable_language(CXX)
   endif()

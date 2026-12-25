@@ -64,6 +64,39 @@ nano "$designs/environment.yaml"
 python3 ScriptLibrary/RunEnvironment/prepare_environment.py "$designs/environment.yaml" --dry-run
 ```
 
+### LinuxでNVIDIA HPC SDKを使う場合
+
+NSE・GPEを単一GPUで動かす例です。作業用の `environment.yaml` の既存の2か所を編集します。モデルや計算条件はそのまま残します。
+
+```yaml
+parallel:
+  use_mpi: false
+  use_openmp: false
+  use_cuda: true
+  fft_decomposition: slab
+
+target:
+  machine_profile: ScriptLibrary/BuildSolver/machine_profiles/linux_nvhpc.yaml
+```
+
+[Linux用NVHPCプロファイル](../../BuildSolver/machine_profiles/linux_nvhpc.yaml)は、Fortranに `nvfortran`、CUDAに `nvcc` を使います。
+実行機の方法でNVIDIA HPC SDKを読み込んでから、同じ端末で以下を確認します。単一GPUではMPIの起動コマンドは使いません。
+
+```bash
+command -v nvfortran nvcc cmake ninja
+nvfortran --version
+nvcc --version
+cmake --version
+```
+
+複数のCUDAがある場合は `nvcc` とライブラリの版をそろえます。必要な場合だけ、機材設定ファイルの
+`libraries.cuda_compiler` と `libraries.cuda_toolkit_root` にそれぞれ実行ファイルとToolkitの絶対パスを指定します。
+`libraries.cuda_architectures` は空欄ならコンパイラの既定値です。MPIを併用する場合は同じFortranコンパイラ向けのMPIも読み込みます。
+
+既に生成した実行環境にはソルバーのコピーが入っています。FrameWorkを更新した後に[同じ番号で再生成する](#同じ番号で再生成する)の
+`--update` を使い、更新先で `python3 tools/run_case.py --build` を実行してください。
+`config/machine.yaml` は選んだプロファイルで更新されるため、実行機固有の設定は先にプロファイルへ反映しておきます。
+
 ### Windowsの場合
 
 `target.machine_profile` に `ScriptLibrary/BuildSolver/machine_profiles/windows_gnu_msmpi.yaml` を書きます。ホーム下に生成する場合は `destination.root` に `~/ResearchRuns`、`destination.case_index` に `~/ResearchRuns/case_index.csv` を書きます。以下のコマンドは `--framework-root "$PWD"` で現在のクローンをコピー元にします。管理者は [Windowsのプロファイル](../../BuildSolver/machine_profiles/windows_gnu_msmpi.yaml)にあるコンパイラ・MS-MPI・FFTWのパスを実機に合わせます。

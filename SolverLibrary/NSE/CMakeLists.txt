@@ -355,8 +355,8 @@ if(NSE_GPU_BACKEND STREQUAL "cuda")
 
   # nvcc uses MSVC as its host compiler on Windows while the final executable
   # is linked by GNU Fortran. Build the CUDA C ABI as a DLL between them.
-  set(NSE_FORTRAN_ARCHIVER "${CMAKE_AR}")
   if(WIN32)
+    set(NSE_FORTRAN_ARCHIVER "${CMAKE_AR}")
     find_program(NSE_MSVC_LIBRARIAN NAMES lib.exe REQUIRED)
     get_filename_component(NSE_MSVC_BIN_DIR
       "${NSE_MSVC_LIBRARIAN}" DIRECTORY)
@@ -364,8 +364,10 @@ if(NSE_GPU_BACKEND STREQUAL "cuda")
       HINTS "${NSE_MSVC_BIN_DIR}" NO_DEFAULT_PATH REQUIRED)
     find_program(NSE_MSVC_RESOURCE_COMPILER NAMES rc.exe REQUIRED)
     set(CMAKE_AR "${NSE_MSVC_LIBRARIAN}")
+    # Only Windows needs the mixed-linker workaround. On Linux keep the
+    # toolchain default: CMake 3.28 drops ranlib in CUDA-only archive probes.
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
   endif()
-  set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
   enable_language(CUDA)
   set(CMAKE_CUDA_RUNTIME_LIBRARY None)
   if(WIN32)

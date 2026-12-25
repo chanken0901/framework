@@ -2,6 +2,7 @@
 import copy
 import json
 import math
+import shutil
 import sys
 import subprocess
 import tempfile
@@ -228,6 +229,64 @@ class EnvironmentV2Tests(unittest.TestCase):
         resolved = load_yaml(output / "environment.resolved.yaml")
         self.assertEqual(resolved["destination"]["case_number_width"], 4)
         self.assertTrue(resolved["destination"]["auto_case_number"])
+
+    def generate_nvhpc_cuda(self, model, *, by_name=False):
+        self.use_common_design()
+        self.design["model"]["name"] = model
+        self.design["parallel"].update(use_cuda=True, use_mpi=False, use_openmp=False)
+        if by_name:
+            self.design.pop("target")
+            self.design["select"] = {"target": "linux_nvhpc"}
+        else:
+            self.design["target"]["machine_profile"] = "ScriptLibrary/BuildSolver/machine_profiles/linux_nvhpc.yaml"
+        return self.generate()
+
+    def test_linux_nvhpc_single_gpu_build_plans(self):
+        for model, prefix in (("nse", "NSE"), ("gpe", "GP3D")):
+            with self.subTest(model=model):
+                output = self.generate_nvhpc_cuda(model, by_name=(model == "gpe"))
+                profile = "ScriptLibrary/BuildSolver/machine_profiles/linux_nvhpc.yaml"
+                self.assertEqual((output / "config/machine.yaml").read_bytes(),
+                                 (ROOT / profile).read_bytes())
+
+                # Exercise the staged generator without requiring an SDK on the test host.
+                result = subprocess.run(
+                    [sys.executable, "-B", "-c",
+                     "import build_model; build_model._platform_name = lambda: 'linux'; "
+                     "raise SystemExit(build_model.main())",
+                     "build.local.yaml", "--generate-only"],
+                    cwd=output / "ScriptLibrary/BuildSolver", capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                generated = output / "build" / f"{model}-cuda_single-release" / "generated"
+                plan = json.loads((generated / "resolved_build.json").read_text(encoding="utf-8"))
+                self.assertEqual(plan["gpu_backend"], "cuda")
+                self.assertFalse(plan["use_mpi"] or plan["use_openmp"])
+                cmake = plan["cmake_variables"]
+                self.assertEqual(cmake["CMAKE_Fortran_COMPILER"], "nvfortran")
+                self.assertEqual(cmake["CMAKE_CUDA_COMPILER"], "nvcc")
+                self.assertEqual(cmake[f"{prefix}_DEBUG_FLAGS"], ["-O0", "-g", "-Mbounds", "-traceback"])
+                self.assertEqual(cmake[f"{prefix}_RELEASE_FLAGS"], ["-O2"])
+                self.assertNotIn(f"{prefix}_CUDA_ARCHITECTURES", cmake)
+                cache = (generated / "InitialCache.cmake").read_text(encoding="utf-8")
+                for flag in ("-fallow-", "-fcheck=", "-fbacktrace", "-Wall", "-Wextra"):
+                    self.assertNotIn(flag, cache)
+
+    @unittest.skipUnless(
+        sys.platform.startswith("linux") and
+        all(shutil.which(tool) for tool in ("cmake", "ninja", "nvfortran", "nvcc")),
+        "requires Linux, CMake, Ninja and the NVIDIA HPC SDK",
+    )
+    def test_linux_nvhpc_cuda_compiler_probe(self):
+        # Run the real CUDA try_compile, including the CMake 3.28 ranlib regression.
+        for model in ("nse", "gpe"):
+            with self.subTest(model=model):
+                output = self.generate_nvhpc_cuda(model)
+                result = subprocess.run(
+                    [sys.executable, "build_model.py", "build.local.yaml", "--configure"],
+                    cwd=output / "ScriptLibrary/BuildSolver", capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_common_template_switches_models_and_generates_numerical_drafts(self):
         self.use_common_design()

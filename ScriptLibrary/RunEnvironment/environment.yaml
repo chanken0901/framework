@@ -47,7 +47,7 @@ destination:
 
 target:
   # FrameWorkルートから見た機材設定ファイルのパス。
-  # Windowsでは末尾のファイル名を windows_gnu_msmpi.yaml に変更する。
+  # LinuxでNVIDIA HPC SDKを使う場合は linux_nvhpc.yaml、Windowsでは windows_gnu_msmpi.yaml に変更する。
   machine_profile: "ScriptLibrary/BuildSolver/machine_profiles/linux_gnu_mpi.yaml"
 
 execution:

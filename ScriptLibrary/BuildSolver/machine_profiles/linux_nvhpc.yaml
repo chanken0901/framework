@@ -1,0 +1,47 @@
+# Linux + NVIDIA HPC SDK. ビルド前に使用するSDKの環境を読み込む。
+# MPIを使う場合は、同じnvfortran向けにビルドされたMPIを用意する。
+schema_version: 1
+profile_id: linux_nvhpc
+platform: linux
+generator: Ninja
+
+tools:
+  cmake: cmake
+  ctest: ctest
+  mpi_launcher: mpiexec
+  mpi_process_option: -n
+
+compiler:
+  fortran: nvfortran
+  common_flags: []
+  warning_flags: []
+  debug_flags:
+    - -O0
+    - -g
+    - -Mbounds
+    - -traceback
+  release_flags:
+    - -O2
+  relwithdebinfo_flags:
+    - -O2
+    - -g
+
+mpi:
+  provider: SYSTEM
+
+openmp:
+  enabled: true
+
+libraries:
+  fftw_root:
+  decomp2d_root:
+  cuda_compiler: nvcc
+  # 複数のCUDAがある場合は、上のnvccと同じToolkitのルートを指定する。
+  cuda_toolkit_root:
+  # 空欄ならコンパイラの既定値。必要に応じて実機の計算能力を指定する。
+  cuda_architectures:
+  cufftmp_root:
+  nvshmem_root:
+  cufftmp_api: auto
+
+environment: {}

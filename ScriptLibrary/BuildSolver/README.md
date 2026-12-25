@@ -29,6 +29,21 @@ build:
 
 以下のLinuxコマンドはBuildSolverディレクトリから実行します。
 
+### LinuxでNVIDIA HPC SDKを使う場合
+
+`build.linux.yaml` の `machine_profile` を [machine_profiles/linux_nvhpc.yaml](machine_profiles/linux_nvhpc.yaml) にします。
+GPUの使用はソルバープロファイルで決まります。NSEの単一GPU版は、使用するSDKを読み込んだ端末で次のようにビルドできます。
+
+```bash
+command -v nvfortran nvcc cmake ninja
+python3 build_model.py build.linux.yaml --model nse --profile cuda_single --build
+```
+
+環境設計書からケースを作る場合は[単一GPUの設定手順](../RunEnvironment/docs/ENVIRONMENT_V2.md#linuxでnvidia-hpc-sdkを使う場合)を使います。
+NSE・GPEともLinuxではCUDAのコンパイラ試験をCMakeの標準設定に任せます。
+CMake 3.28でも通常のLinux環境では `CMAKE_RANLIB` の手動設定は不要です。
+WindowsのGNU FortranとMSVCの組み合わせでは引き続き静的ライブラリで試験します。
+
 ## 1. モデルの選択
 
 [`build.yaml`](build.yaml)を編集します。

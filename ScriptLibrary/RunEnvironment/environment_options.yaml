@@ -95,6 +95,12 @@ options:
       values:
         type: workstation
         machine_profile: ScriptLibrary/BuildSolver/machine_profiles/linux_gnu_mpi.yaml
+    linux_nvhpc:
+      label: Linux（NVIDIA HPC SDK）
+      description: nvfortranを使い、CUDA計算では同じSDKのnvccを使います。
+      values:
+        type: workstation
+        machine_profile: ScriptLibrary/BuildSolver/machine_profiles/linux_nvhpc.yaml
     linux_hpc_slurm:
       label: Linuxスパコン Slurm
       description: Slurmとスパコン用machine設定を使うLinuxクラスタ。

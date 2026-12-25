@@ -7,7 +7,7 @@
 バージョン2では`select.case`の代わりに`simulation`で計算種類と使用機能を選ぶ。
 [新仕様と手順](ENVIRONMENT_V2.md)を参照。以下の`select.case`による選択はバージョン1向け。
 
-> Windows／Linuxのコマンドとパスの対応は[`../../docs/WINDOWS_LINUX_COMMANDS.md`](../../../docs/WINDOWS_LINUX_COMMANDS.md)を参照してください。Linuxでは`linux_gnu_mpi`または`linux_hpc_slurm`など、実行機に対応する選択肢を使用します。
+> Windows／Linuxのコマンドとパスの対応は[`../../docs/WINDOWS_LINUX_COMMANDS.md`](../../../docs/WINDOWS_LINUX_COMMANDS.md)を参照してください。Linuxでは`linux_gnu_mpi`、`linux_nvhpc`、`linux_hpc_slurm`など、実行機に対応する選択肢を使用します。
 
 更新日 2026-12-07。登録名と実際の設定値は[選択肢カタログ](../environment_options.yaml)を参照してください。
 
@@ -226,6 +226,7 @@ solver:
 |---|---|
 | `windows_gnu_msmpi` | Windows、GNU Fortran、Microsoft MPI |
 | `linux_gnu_mpi` | Linux、GNU Fortran、システムMPI |
+| `linux_nvhpc` | Linux、NVIDIA HPC SDK（nvfortran、CUDA時はnvcc） |
 | `linux_hpc_slurm` | Linuxスパコン、Slurm |
 
 ### case
