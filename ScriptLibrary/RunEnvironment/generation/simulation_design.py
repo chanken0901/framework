@@ -135,7 +135,8 @@ def scenario_case(base, simulation):
     if scenario == "uniform_flow":
         flow["uniform_state"] = state()
     if scenario == "uniform_rest":
-        flow["uniform_state"] = {"density": 1.0, "pressure": 1.0}
+        # Rounded 1/gamma for the default gamma=1.4, editable in case.yaml.
+        flow["uniform_state"] = {"density": 1.0, "pressure": 0.714286}
     if "imported_turbulence" in flow:
         imported = flow["imported_turbulence"]
         imported.update(file=REQUIRED, x_start=REQUIRED, blend_cells=0)

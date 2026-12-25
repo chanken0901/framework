@@ -1,7 +1,8 @@
 module mod_convective_hybrid
   use mod_precision, only : dp
   use mod_common_config, only : simulation_config
-  use mod_model_config, only : nse_config
+  use mod_model_config, only : nse_config, density_jump_onset, &
+    density_jump_full, density_jump_radius
   use mod_grid_fvm, only : axis_x, axis_y, axis_z
   use mod_convective_leaf_registry, only : compute_leaf_face_flux, &
     validate_leaf_scheme, leaf_required_ghost_cells
@@ -68,8 +69,8 @@ contains
     integer, intent(in) :: i, j, k, direction, js, ks
     real(dp), intent(in) :: q(1-sim%nghost:, js-sim%nghost:, &
       ks-sim%nghost:, :)
-    integer :: ip, jp, kp
-    real(dp) :: raw_sensor, scaled
+    integer :: ip, jp, kp, di, dj, dk, offset
+    real(dp) :: raw_sensor, scaled, rho_l, rho_r, jump, delta, total
 
     ip = i
     jp = j
@@ -98,6 +99,23 @@ contains
 
     scaled = (raw_sensor-nse%hybrid_sensor_onset) / &
       (nse%hybrid_sensor_full-nse%hybrid_sensor_onset)
+    ! All five normal faces in the six-cell stencil, including contacts
+    ! with constant p and velocity. No extra halo or transverse dilation.
+    di = ip-i
+    dj = jp-j
+    dk = kp-k
+    rho_l = max(q(i-density_jump_radius*di, j-density_jump_radius*dj, &
+      k-density_jump_radius*dk, 1), nse%small_rho)
+    jump = 0.0_dp
+    do offset = 1-density_jump_radius, 1+density_jump_radius
+      rho_r = max(q(i+offset*di, j+offset*dj, k+offset*dk, 1), nse%small_rho)
+      delta = abs(rho_r-rho_l)
+      total = rho_r+rho_l
+      if (delta > density_jump_onset*total) jump = max(jump, delta/total)
+      rho_l = rho_r
+    end do
+    ! Smoothstep is monotone, so take the larger normalized input once.
+    scaled = max(scaled, (jump-density_jump_onset)/(density_jump_full-density_jump_onset))
     scaled = max(0.0_dp, min(1.0_dp, scaled))
     alpha = scaled*scaled*(3.0_dp-2.0_dp*scaled)
   end function hybrid_face_weight

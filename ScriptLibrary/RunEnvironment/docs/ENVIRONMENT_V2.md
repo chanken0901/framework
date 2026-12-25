@@ -110,7 +110,7 @@ python .\tools\run_case.py --run
 
 ### NSEで揺らぎを使う場合
 
-設計書では `models.nse.simulation.fluctuating_hydrodynamics: true` にします。生成後、ケース内の `config/fluctuating_hydrodynamics.yaml` に揺らぎの強さ `boltzmann_number` を設定します。[揺らぎの仕様](../../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照してください。
+設計書では `models.nse.simulation.fluctuating_hydrodynamics: true` にします。生成時に `config/fluctuating_hydrodynamics.yaml` の `config.reference` に、基準密度 `density` 1.225 kg/m³、基準長さ `length` 1.0e-5 m、比気体定数 `gas_constant` 287.05 J/(kg·K) が入ります。対象に合わせて変更します。通常のNSEでは不要です。入力生成時に無次元の強度を自動計算します。[揺らぎの仕様](../../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照してください。
 
 ## NSEの計算種類と制約
 

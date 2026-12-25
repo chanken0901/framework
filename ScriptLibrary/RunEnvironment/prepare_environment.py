@@ -21,7 +21,7 @@ from case_support.case_configuration import (
     CaseConfigurationError,
     resolve_case_configuration,
 )
-from case_input import CaseInputError, _profile_settings, render_case_input
+from case_input import CaseInputError, _profile_settings, pending_case_parameters, render_case_input
 from environment_options import (
     OPTION_CATEGORIES,
     OptionCatalogError,
@@ -38,7 +38,6 @@ from yaml_support import YamlFormatError, load_yaml
 from generation.case_template_overlay import apply_template_overrides
 from generation.compact_case import compact_case_text
 from case_documentation import write_case_documentation
-from case_support.case_placeholders import REQUIRED, required_paths
 from generation.simulation_design import validate_simulation, configure_case_source, scenario_case, dump_case_yaml
 from generation.environment_replacement import existing_case, preserve_case_data, install_environment
 
@@ -1054,17 +1053,13 @@ def _create_case(
     case_path = cases_root / case_id / "case.yaml"
     if simulation is not None and preserved_case_id is None:
         document = scenario_case(load_yaml(case_path), simulation)
-        if simulation.get("fluctuating_hydrodynamics"):
+        if simulation.get("fluctuating_hydrodynamics") and inline_settings is not None:
+            # Only legacy standalone designs embed the extension. Preserve the
+            # editable sidecar and its SI unit comments for the standard workflow.
             extension_path = case_path.parent / "config/fluctuating_hydrodynamics.yaml"
-            extension = load_yaml(extension_path)
-            extension["config"]["boltzmann_number"] = REQUIRED
-            if inline_settings is None:
-                extension_path.write_text(dump_case_yaml(extension), encoding="utf-8")
-            else:
-                # Keep the generated case standalone when the design sets its conditions inline.
-                document.pop("extensions")
-                document["physics"]["fluctuating_hydrodynamics"] = extension["config"]
-                extension_path.unlink()
+            document.pop("extensions")
+            document["physics"]["fluctuating_hydrodynamics"] = load_yaml(extension_path)["config"]
+            extension_path.unlink()
         if inline_settings is not None:
             document = merge_mappings(document, inline_settings)
         case_path.write_text(dump_case_yaml(document), encoding="utf-8")
@@ -1076,7 +1071,8 @@ def _create_case(
             encoding="utf-8",
         )
     try:
-        case_document = resolve_case_configuration(case_path).document
+        configuration = resolve_case_configuration(case_path)
+        case_document = configuration.document
     except CaseConfigurationError as exc:
         raise EnvironmentError(str(exc)) from exc
     local_manifest = _mapping(load_yaml(manifest_path), "solver manifest")
@@ -1093,12 +1089,12 @@ def _create_case(
         )
     except ProfileSelectionError as exc:
         raise EnvironmentError(str(exc)) from exc
-    pending = required_paths(case_document)
+    pending = pending_case_parameters(configuration)
     if pending:
         if inline_settings is not None:
             missing = ", ".join(f"case.settings.{name}" for name in pending)
             raise EnvironmentError("complete the environment design before generation: " + missing)
-        print("[DRAFT] Edit case.yaml before --prepare: " + ", ".join(pending))
+        print("[DRAFT] Fill required values before --prepare: " + ", ".join(pending))
         return case_id, str(local_manifest.get("input", {}).get("default_name", "input.dat"))
     input_name, input_text = render_case_input(
         case_path,

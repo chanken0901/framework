@@ -85,7 +85,7 @@ CPU/MPI/OpenMP版、単一GPU CUDA版、MPI＋CUDA版で、次の4方式を実�
 | `keep2` | 2次精度KEEP |
 | `keep6` | 6次精度KEEP（既定） |
 | `weno5z_roe` | 特性空間の5次精度WENO-Z再構築 + Roe流束 |
-| `hybrid` | Ducros-pressureセンサーでKEEP/WENOを連続混合 |
+| `hybrid` | Ducros-pressureと密度差の両センサーでKEEP/WENOを連続混合 |
 
 全領域でWENO5-Z/Roeを使う場合:
 

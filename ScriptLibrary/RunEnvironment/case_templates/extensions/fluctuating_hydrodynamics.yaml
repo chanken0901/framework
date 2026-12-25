@@ -3,9 +3,12 @@ extension: fluctuating_hydrodynamics
 config:
   enabled: true
   model: landau_lifshitz
-  # Demonstration ONLY. Set beta = k_B / (rho_ref * R_specific * L_ref^3).
-  # This is NOT the dimensional Boltzmann constant 1.380649e-23.
-  boltzmann_number: 1.0e-8
+  # 基準量の既定値です。対象の気体と無次元化に合わせて変更してください。
+  reference:
+    density: 1.225          # 基準密度 [kg/m^3]
+    length: 1.0e-5          # 無次元長さ 1 に対応する基準長さ [m]。格子幅ではありません。
+    gas_constant: 287.05    # 比気体定数 [J/(kg K)]
+    # temperature: 300.0    # 記録用 [K]。有効にしても初期温度や計算結果は変わりません。
   seed: 13579
   # Optional per NON_REFLECTING face only. Omitted faces use no_external_noise.
   # Uses boundary.faces.<face>.reference_state (rho, velocity, pressure).

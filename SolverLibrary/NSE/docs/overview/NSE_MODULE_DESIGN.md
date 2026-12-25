@@ -142,7 +142,7 @@ MPI内部halo、物理面、辺、角を完成させる。`boundary_scheme_name`
 7. CUDAで使用する方式はGPU側の面流束APIとCPU/CUDA一致テストも追加する。
 8. 一様場保存、周期移流、衝撃波管、格子収束の順で検証する。
 
-KEEP/WENOハイブリッドではDucros-pressureセンサーを独立させ、ディスパッチ層の下に
+KEEP/WENOハイブリッドではDucros-pressureと密度差の両センサーを流束計算から分離し、ディスパッチ層の下に
 ハイブリッド複合流束を実装している。KEEPとWENO5-Z/Roeの内部式は変更せず、面ごとの
 混合係数だけをハイブリッド層が担当する。詳細は
 `docs/numerics/NSE_HYBRID_FLUX.md`を参照する。

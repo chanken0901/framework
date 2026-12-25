@@ -6,7 +6,7 @@
 反応や化学種は不要。無効時は従来NSEの演算経路を維持する。
 
 - 対応：直交一様格子・方向分離sinh不等間隔格子、周期／無反射境界、CPU MPI/OpenMP、CUDA／MPI+CUDA、固定／CFL可変時間刻み。
-- 初期値の平衡試験には、共通環境設計で `scenario: uniform_rest` を選ぶ。生成されたケースの `flow.uniform_state` で密度と圧力を指定する。速度は全セル・全方向で厳密にゼロとなる。
+- 初期値の平衡試験には、共通環境設計で `scenario: uniform_rest` を選ぶ。生成されたケースの `flow.uniform_state` には無次元密度 `1.0` と無次元圧力 `0.714286` が入る。圧力は `gamma = 1.4` のときの `1/gamma` を丸めた固定の初期値であり、`gamma` を変更しても自動更新されない。速度は全セル・全方向で厳密にゼロとなる。
 - 未対応：鏡像／固定値境界との揺らぎ、一般座標、多成分・反応流への揺らぎ追加。
 - 無反射面の熱浴は粘性・熱伝導演算に対するもの。特性無反射による音響散逸の補償雑音は未実装。
 - 有効時は粘性・熱伝導を専用の前進勾配／随伴発散演算子に置換する。
@@ -61,8 +61,9 @@ kappa_star(theta) = mu_star(theta) * gamma / ((gamma-1) * Pr)
 
 `theta_ref`は`viscosity_temperature_ref`、`s`は`sutherland_ratio`です。設定値の詳細は[粘性係数・熱伝導係数の設定](NSE_TRANSPORT.md)を参照してください。
 
-`rho_ref`、`L_ref`は有次元の基準密度・長さ、`R_specific`は気体の比気体定数。
-**有次元のk_B = 1.380649e-23をそのままYAMLへ入れない**。
+入力生成時に上式の `beta` を計算し、`input.dat` の `fh_boltzmann_number` としてCPU・CUDA共通で渡す。
+`k_B = 1.380649e-23 J/K` は内部定数。基準物理量はゆらぎ専用の設定書で指定する。
+`theta = p/rho` の無次元化では基準温度が換算式から消える。局所温度と粘性・熱伝導係数は各ステップで評価する。
 理想気体のセル内分子数の目安は`N_cell = rho_star * V_star / beta`。
 十分多数の分子を含むセルと局所平衡を前提とし、極端な格子細分化では連続体近似が破綻する。
 
@@ -137,8 +138,8 @@ HIT＋forcing＋LLNSの長時間統計検証済みという意味ではない。
 追加した場合は拒否する。反応・多成分側へ単成分専用のforcingや未対応time/output制御を
 追加した場合も拒否する。これらの機能を反応流へ移植した変更ではない。
 
-新規生成には`ScriptLibrary/legacy/RunEnvironment/environment.nse_fluctuating.yaml`を使う。
-デモ初期場はTaylor–Green渦で、静止平衡ではない。次の参照と設定ファイルが生成される。
+共通設計書の `models.nse.simulation.fluctuating_hydrodynamics` を `true` にすると、次の参照と設定ファイルが生成される。
+通常のNSEでは基準物理量の入力は不要。旧版のデモ設計書では例示用のSI値でTaylor–Green渦を生成する。
 既存ケースでも同様に追加できる。
 
 case.yaml（既存のschema_versionは2へ変更）：
@@ -149,7 +150,7 @@ extensions:
   fluctuating_hydrodynamics: config/fluctuating_hydrodynamics.yaml
 ```
 
-config/fluctuating_hydrodynamics.yaml：
+`config/fluctuating_hydrodynamics.yaml` の既定値を示す。数値は対象気体と無次元化に合わせる。
 
 ```yaml
 schema_version: 1
@@ -157,17 +158,25 @@ extension: fluctuating_hydrodynamics
 config:
   enabled: true
   model: landau_lifshitz
-  boltzmann_number: 1.0e-8  # デモ値。対象気体と基準量から再設定する
+  reference:
+    density: 1.225         # kg/m^3
+    length: 1.0e-5         # m
+    gas_constant: 287.05   # J/(kg K)
+    # temperature: 300.0   # K（任意、記録用）
   seed: 13579
 ```
+
+有効時は `reference.density`、`length`、`gas_constant` を正の有限値で指定する。
+`length` は無次元長さ1の物理長で、実領域の長さを無次元領域長で割った値。格子数や時間刻みは換算に使わない。
+既定値では `beta ≈ 3.92636e-11` となる。`reference.temperature` のコメントを外すと正の有限値かを検証し、`resolved_case.yaml` に保存する。`input.dat`、粘性モデルの `viscosity_temperature_ref`、初期温度は変わらない。
+旧YAMLの `boltzmann_number` は廃止した。旧行を削除し、`reference` を記入して入力を再生成する。
 
 case.yamlにはCENTRAL6、SSPRK3、正のReとPr、周期または下記の無反射境界を指定する。
 対流は`numerics.convective_scheme`で`keep2`、`keep6`、`weno5z_roe`、`hybrid`から選択する。
 固定刻みでは`time.use_fixed_dt: true`と正の`time.dt`を指定する。
 可変刻みでは`time.use_fixed_dt: false`と`time.cfl`を指定する。
 無効化または拡張参照の省略で従来NSEへ戻る。
-`enabled: true, boltzmann_number: 0`は専用輸送のまま雑音をゼロにする比較用であり、
-拡張無効時のCENTRAL6計算とは異なる。
+`enabled: false` では基準量を省略でき、通常の粘性演算子を使う。
 
 ## 不等間隔格子（2026-10-13）
 
@@ -205,7 +214,7 @@ heat amplitude   = sqrt(2 beta kappa theta^2 / (W dt))
 KEEP6対流を使っても揺らぎ輸送が六次精度になるわけではない。
 GPUでは常駐している格子幅・metricを参照し、この拡張による全配列のCPU往復は追加しない。
 
-SLF再スタートでは全体stepを引き継ぎ、seed・beta・輸送／対流・格子・時間刻み設定を
+SLF再スタートでは全体stepを引き継ぎ、seed・基準物理量・輸送／対流・格子・時間刻み設定を
 元計算と一致させる。SLFを指定するだけで拡張設定が自動継承されるわけではない。
 無反射面ではboundary_modelsとreference_stateも同じ設定を維持する。
 CPU出力からCPU/CUDA/MPI/MPI＋CUDAへの継続を短時間試験で確認した。
@@ -223,8 +232,7 @@ CPU出力からCPU/CUDA/MPI/MPI＋CUDAへの継続を短時間試験で確認し
 | `thermal_reservoir` | reference_stateを固定した外部状態として粘性・熱伝導で結合し、同じ輸送演算に対応するランダム応力・熱流束を加える |
 
 両者で粘性・熱伝導の境界条件自体も異なる。単に境界の乱数だけをON/OFFする比較ではない。
-比較には各モデルでbeta>0とbeta=0の計4条件を用意すると、平均輸送の違いと雑音の寄与を
-分けて調べやすい。beta=0でもenabledはtrueのままとし、専用輸送を維持する。
+境界モデルを比較する際は、基準物理量や格子などの条件をそろえる。
 外部静止流体はreference_stateの`velocity: [0,0,0]`で設定する。
 熱浴温度は無次元の`theta_ref = pressure / density`から得る。
 以下の圧力・密度は例であり、実際の計算の無次元基準と背景状態に合わせて変更する。
@@ -334,7 +342,7 @@ GPUの選択・MPI起動設定は[NSEビルド手順](../usage/NSE_BUILD_AND_RUN
 
 ## テスト
 
-揺動流体力学を有効にする環境設計では、粘性モデルに `constant` または `sutherland` を選び、`fluctuating_hydrodynamics: true` とする。`uniform_rest` は密度と圧力が一様で流速がゼロの初期状態を生成し、均一静止状態からの短時間の雑音応答や統計試験に使用できる。ケースの `physics.fluctuating_hydrodynamics.boltzmann_number` は無次元化した値を指定する。物理定数 (k_B) を直接代入しない。
+揺動流体力学を有効にする環境設計では、粘性モデルに `constant` または `sutherland` を選び、`fluctuating_hydrodynamics: true` とする。`uniform_rest` は密度と圧力が一様で流速がゼロの初期状態を生成し、均一静止状態からの短時間の雑音応答や統計試験に使用できる。`config/fluctuating_hydrodynamics.yaml` の `config.reference` に基準物理量を指定する。
 
 `nse_mapped_fluctuating`はセル幅／KEEP6 metricの両方について、重み付き保存則と
 線形化した運動量・熱の散逸／雑音共分散を検証する。

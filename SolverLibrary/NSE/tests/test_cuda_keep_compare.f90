@@ -21,7 +21,7 @@ program test_cuda_keep_compare
   real(dp) :: gpu_dt, cpu_dt, field_error, comparison_tolerance
   integer :: i, j, k, scheme_code, step, steps
   real(dp) :: step_dt
-  logical :: shock_test, mapped_test
+  logical :: shock_test, mapped_test, contact_test
   integer :: zero_weights,blend_weights,full_weights
   real(dp) :: alpha
   character(len=16) :: scheme_argument, profile_argument
@@ -33,6 +33,7 @@ program test_cuda_keep_compare
   if (len_trim(scheme_argument) > 0) read(scheme_argument,*) scheme_code
   call get_command_argument(2, profile_argument)
   mapped_test = index(trim(profile_argument),'mapped')==1
+  contact_test = trim(profile_argument) == 'contact' .or. trim(profile_argument) == 'mapped_contact'
   shock_test = trim(profile_argument) == 'shock'.or.mapped_test
   if (scheme_code /= 2 .and. scheme_code /= 5 .and. &
       scheme_code /= 6 .and. scheme_code /= 7) then
@@ -84,6 +85,18 @@ program test_cuda_keep_compare
     if(trim(profile_argument)=='mapped_blend') nse%hybrid_sensor_full=.9_dp
   end if
 
+  if (contact_test) then
+    if (scheme_code /= 7) error stop 'contact regression requires hybrid'
+    if (.not. mapped_test) then
+      sim%nx = 24
+      sim%ny = 12
+      sim%nz = 12
+    end if
+    nse%hybrid_sensor_onset = 0.8_dp
+    nse%hybrid_sensor_full = 0.9_dp
+    steps = 3
+  end if
+
   allocate(q_cpu(1-sim%nghost:sim%nx+sim%nghost, &
     1-sim%nghost:sim%ny+sim%nghost, &
     1-sim%nghost:sim%nz+sim%nghost,nse%nv))
@@ -118,6 +131,18 @@ program test_cuda_keep_compare
           if (i <= sim%nx/2) pressure = 5.0_dp/nse%gamma
           if(mapped_test) u=merge(.1_dp,-.1_dp,i<=sim%nx/2)
         end if
+        if (contact_test) then
+          ! Constant u and p, with full, partial and zero density weights.
+          rho = 1.0_dp
+          if (x >= 0.25_dp) rho = 1.2_dp
+          if (x >= 0.5_dp) rho = 2.0_dp
+          if (y >= 0.5_dp) rho = rho*1.2_dp
+          if (z >= 0.5_dp) rho = rho*1.5_dp
+          u = 0.12_dp
+          v = -0.08_dp
+          w = 0.05_dp
+          pressure = 1.0_dp
+        end if
         q_cpu(i,j,k,1) = rho
         q_cpu(i,j,k,2) = rho*u
         q_cpu(i,j,k,3) = rho*v
@@ -128,7 +153,7 @@ program test_cuda_keep_compare
     end do
   end do
   call apply_periodic(q_cpu, sim)
-  if(mapped_test) then
+  if(mapped_test .or. contact_test) then
     zero_weights=0;blend_weights=0;full_weights=0
     do i=0,sim%nx
       alpha=hybrid_face_weight(q_cpu,i,1,1,1,sim,nse,1,1)
@@ -137,11 +162,12 @@ program test_cuda_keep_compare
       if(alpha>=1) full_weights=full_weights+1
     end do
     print *, 'Hybrid zero/blended/full face weights:',zero_weights,blend_weights,full_weights
-    if(zero_weights==0) error stop 'Mapped hybrid smooth branch not exercised'
-    if(trim(profile_argument)=='mapped_blend') then
-      if(blend_weights==0) error stop 'Mapped hybrid blend branch not exercised'
-    else
-      if(full_weights==0) error stop 'Mapped hybrid WENO branch not exercised'
+    if(zero_weights==0) error stop 'Hybrid smooth branch not exercised'
+    if(contact_test .or. trim(profile_argument)=='mapped_blend') then
+      if(blend_weights==0) error stop 'Hybrid blend branch not exercised'
+    end if
+    if(trim(profile_argument)/='mapped_blend') then
+      if(full_weights==0) error stop 'Hybrid WENO branch not exercised'
     end if
   end if
   q_gpu = q_cpu

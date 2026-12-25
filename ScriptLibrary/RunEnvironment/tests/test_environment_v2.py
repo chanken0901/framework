@@ -130,11 +130,16 @@ class EnvironmentV2Tests(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertFalse((output.parent / ".environment-backups").exists())
 
-    def test_fluctuating_generation_requires_explicit_noise_strength(self):
+    def test_fluctuating_generation_prefills_si_reference_in_sidecar(self):
         self.design["simulation"].update(viscosity="sutherland", fluctuating_hydrodynamics=True)
         output = self.generate()
         extension = output / "cases/case0001/config/fluctuating_hydrodynamics.yaml"
-        self.assertEqual(load_yaml(extension)["config"]["boltzmann_number"], REQUIRED)
+        settings = load_yaml(extension)["config"]
+        self.assertNotIn("boltzmann_number", settings)
+        self.assertEqual(settings["reference"], {"density": 1.225, "length": 1e-5, "gas_constant": 287.05})
+        self.assertEqual(required_paths(settings), [])
+        self.assertIn("kg/m^3", extension.read_text(encoding="utf-8"))
+        self.assertFalse((extension.parent.parent / "input.dat").exists())
         case = load_yaml(output / "cases/case0001/case.yaml")
         self.assertEqual(case["numerics"]["viscous_scheme"], "central6")
         self.assertEqual(case["physics"]["nse"]["viscosity_model"], "sutherland")
@@ -158,18 +163,49 @@ class EnvironmentV2Tests(unittest.TestCase):
         path = output / "cases/case0001/case.yaml"
         case = load_yaml(path)
         self.assertEqual(case["flow"], {"type": "uniform_rest",
-                         "uniform_state": {"density": 1.0, "pressure": 1.0}})
-        case["flow"]["uniform_state"].update(density=1.25, pressure=0.75)
+                         "uniform_state": {"density": 1.0, "pressure": 0.714286}})
         for axis in "xyz":
             case["grid"].update({f"n{axis}": 12, f"{axis}_min": 0.0, f"{axis}_max": 1.0})
         case["physics"]["nse"].update(mach_number=0.1, reynolds_number=100)
         case["time"].update(dt=0.0001, cfl=0.25, use_fixed_dt=True, nsteps=2, t_max=0.0002)
         ext = path.parent / case["extensions"]["fluctuating_hydrodynamics"]
         settings = load_yaml(ext)
-        settings["config"]["boltzmann_number"] = 1e-8
-        ext.write_text(dump_case_yaml(settings), encoding="utf-8")
+        self.assertNotIn("reference", case["physics"])
+        self.assertNotIn("fluctuating_hydrodynamics", case["physics"])
         path.write_text(dump_case_yaml(case), encoding="utf-8")
         manifest = output / "SolverLibrary/NSE/solver_manifest.yaml"
+        # Use the unedited sidecar, then enable the optional temperature record.
+        _, default_input = render_case_input(path, manifest, "nse", "cpu_mpi")
+        state = next(line for line in default_input.splitlines() if line.strip().startswith("uniform_state ="))
+        self.assertEqual([float(v) for v in state.split("=")[1].split(",")], [1.0, 0, 0, 0, 0.714286])
+        recorded = copy.deepcopy(settings)
+        recorded["config"]["reference"]["temperature"] = 300.0
+        ext.write_text(dump_case_yaml(recorded), encoding="utf-8")
+        _, with_temperature = render_case_input(path, manifest, "nse", "cpu_mpi", write_resolved=True)
+        self.assertEqual(default_input, with_temperature)
+        snapshot = load_yaml(path.parent / "resolved_case.yaml")
+        self.assertEqual(snapshot["physics"]["fluctuating_hydrodynamics"]["reference"]["temperature"], 300.0)
+        draft = copy.deepcopy(settings)
+        draft["config"]["reference"]["density"] = REQUIRED
+        ext.write_text(dump_case_yaml(draft), encoding="utf-8")
+        with self.assertRaisesRegex(CaseInputError, "config/fluctuating_hydrodynamics.yaml.*reference.density"):
+            render_case_input(path, manifest, "nse", "cpu_mpi")
+        legacy = {"config": {"boltzmann_number": REQUIRED}}
+        ext.write_text(dump_case_yaml({**settings, **legacy}), encoding="utf-8")
+        with self.assertRaisesRegex(CaseInputError, "boltzmann_number is no longer supported"):
+            render_case_input(path, manifest, "nse", "cpu_mpi")
+        draft["config"]["enabled"] = False
+        ext.write_text(dump_case_yaml(draft), encoding="utf-8")
+        _, text = render_case_input(path, manifest, "nse", "cpu_mpi")
+        self.assertIn("fh_enabled = .false.", text)
+        self.assertNotIn("fh_boltzmann_number", text)
+        ext.write_text(dump_case_yaml(settings), encoding="utf-8")
+        subprocess.run([sys.executable, str(output / "tools/run_case.py"), "--prepare"],
+                       cwd=output, check=True)
+        resolved = load_yaml(path.parent / "resolved_case.yaml")
+        self.assertEqual(resolved["physics"]["fluctuating_hydrodynamics"], settings["config"])
+        self.assertIn("fh_boltzmann_number", (path.parent / "input.dat").read_text())
+        case["flow"]["uniform_state"].update(density=1.25, pressure=0.75)
         for profile in ("cpu_mpi", "cuda_single", "cuda_mpi"):
             case["solver"]["mpi_processes"] = 1 if profile == "cuda_single" else 4
             path.write_text(dump_case_yaml(case), encoding="utf-8")
@@ -210,6 +246,8 @@ class EnvironmentV2Tests(unittest.TestCase):
                 self.assertEqual(load_yaml(output / "config/machine.yaml"),
                                  load_yaml(ROOT / "ScriptLibrary/BuildSolver/machine_profiles/linux_gnu_mpi.yaml"))
                 if model == "nse":
+                    self.assertNotIn("reference", document["physics"])
+                    self.assertFalse((case / "config/fluctuating_hydrodynamics.yaml").exists())
                     self.fill_tgv(output)
                     profile = "cpu_mpi"
                 else:
@@ -297,7 +335,8 @@ class EnvironmentV2Tests(unittest.TestCase):
         result_dir = (self.root / "saved fields").as_posix()
         settings["output"]["directory"] = result_dir
         settings.setdefault("physics", {})["fluctuating_hydrodynamics"] = {
-            "model": "landau_lifshitz", "enabled": True, "boltzmann_number": 1e-8, "seed": 42,
+            "model": "landau_lifshitz", "enabled": True, "seed": 42,
+            "reference": {"density": 1.225, "length": 1e-5, "gas_constant": 287.05},
         }
         with patch("prepare_environment.DEFAULT_OPTION_CATALOG", self.root / "missing.yaml"):
             output = self.generate()
@@ -306,7 +345,8 @@ class EnvironmentV2Tests(unittest.TestCase):
         self.assertEqual(required_paths(case), [])
         self.assertNotIn("extensions", case)
         self.assertFalse((case_dir / "config/fluctuating_hydrodynamics.yaml").exists())
-        self.assertEqual(float(case["physics"]["fluctuating_hydrodynamics"]["boltzmann_number"]), 1e-8)
+        self.assertEqual(case["physics"]["fluctuating_hydrodynamics"]["reference"],
+                         settings["physics"]["fluctuating_hydrodynamics"]["reference"])
         self.assertEqual(case["output"]["directory"], result_dir)
         self.assertIn(f'output_dir = "{result_dir}"', (case_dir / "input.dat").read_text())
         self.assertEqual(load_yaml(output / "config/machine.yaml"), self.design["target"]["machine"])

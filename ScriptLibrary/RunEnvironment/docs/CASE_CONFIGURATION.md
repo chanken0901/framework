@@ -108,6 +108,8 @@ config:
 
 ## 3. 機能別の設定例
 
+熱ゆらぎを使う場合だけ、`config/fluctuating_hydrodynamics.yaml` の `config.reference` に設定された基準密度、基準長さ、比気体定数の既定値を確認する。[ゆらぎの設定例と単位](../../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md#設定)を参照する。
+
 多成分・輸送・反応・面別境界の詳細例とStage対応表は
 [拡張設定のサンプル](CASE_CONFIGURATION_EXAMPLES.md)へ分離した。
 完全なひな型は[case_templates/](../case_templates/)を参照する。
@@ -127,7 +129,7 @@ numerics:
     sensor_full: 0.10
 ```
 
-既定のセンサー値では、0.01以下でKEEP6、0.10以上でWENO5-Z/Roeを使い、その間で両者を混合する。格子・物性・時間条件の必須欄を埋めた後、生成環境のルートで `python tools/run_case.py --prepare` を実行する。ケース内の `input.dat` で `convective_scheme` と `hybrid_sensor_onset`、`hybrid_sensor_full` の反映を確認できる。[ハイブリッド流束の仕様](../../../SolverLibrary/NSE/docs/numerics/NSE_HYBRID_FLUX.md)
+`hybrid` では圧力センサーと密度差センサーを常に併用し、大きい方の混合率を使う。`sensor_onset` と `sensor_full` は圧力側だけに適用する。密度差側は対象面と前後2面ずつの `|ρR−ρL|/(ρR+ρL)` の最大値で判定し、閾値は0.04と0.15で固定する。追加の設定は不要。格子・物性・時間条件の必須欄を埋めた後、生成環境のルートで `python tools/run_case.py --prepare` を実行する。ケース内の `input.dat` で `convective_scheme` と `hybrid_sensor_onset`、`hybrid_sensor_full` の反映を確認できる。[ハイブリッド流束の仕様](../../../SolverLibrary/NSE/docs/numerics/NSE_HYBRID_FLUX.md)
 
 利用者が編集するのは`case.yaml`と、そこから参照される`config/*.yaml`である。
 まず同じディレクトリの`docs/README.md`を開き、流れ場に対応する設定例を確認する。

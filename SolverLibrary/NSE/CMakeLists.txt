@@ -1767,6 +1767,10 @@ if(BUILD_TESTING AND NSE_GPU_BACKEND STREQUAL "cuda" AND NOT NSE_USE_MPI)
     COMMAND $<TARGET_FILE:nse_test_cuda_keep_compare> 7)
   add_test(NAME nse_cuda_hybrid_shock_compare
     COMMAND $<TARGET_FILE:nse_test_cuda_keep_compare> 7 shock)
+  add_test(NAME nse_cuda_hybrid_contact_compare
+    COMMAND $<TARGET_FILE:nse_test_cuda_keep_compare> 7 contact)
+  add_test(NAME nse_cuda_mapped_hybrid_contact
+    COMMAND $<TARGET_FILE:nse_test_cuda_keep_compare> 7 mapped_contact)
   add_test(NAME nse_cuda_mapped_hybrid_shock
     COMMAND $<TARGET_FILE:nse_test_cuda_keep_compare> 7 mapped_shock)
   add_test(NAME nse_cuda_mapped_hybrid_blend

@@ -323,10 +323,12 @@ S_face = max(S_left, S_right)
 
 ```text
 x = clamp((S_face-onset)/(full-onset), 0, 1)
-alpha = x^2*(3-2*x)
+alpha_p = x^2*(3-2*x)
 ```
 
-で連続化する。
+で連続化する。さらに密度差センサーを常に併用する。法線方向に対象面と前後2面ずつで
+`|ρR−ρL|/(ρR+ρL)` の最大値を取り、固定閾値0.04と0.15で同様に連続化する。
+両者の混合率の大きい方を `alpha` とする。[ハイブリッド流束の仕様](../numerics/NSE_HYBRID_FLUX.md)
 
 ### 6.5 粘性項 `central6`
 
@@ -689,8 +691,8 @@ NSEのCPU/MPI生成環境には互換profileを同梱し、`case.yaml`の要求�
 | `numerics.convective_scheme` | `keep2`, `keep6`, `weno5z_roe`, `hybrid` |
 | `numerics.hybrid.smooth_scheme` | ハイブリッド滑らか側の構成流束 |
 | `numerics.hybrid.shock_scheme` | ハイブリッド衝撃波側の構成流束 |
-| `numerics.hybrid.sensor_onset` | 混合開始閾値。0以上 |
-| `numerics.hybrid.sensor_full` | 完全切替閾値。onsetより大きい値 |
+| `numerics.hybrid.sensor_onset` | 圧力側の混合開始閾値。0以上 |
+| `numerics.hybrid.sensor_full` | 圧力側の完全切替閾値。onsetより大きい値 |
 | `numerics.viscous_scheme` | `none` または `central6` |
 | `numerics.boundary_condition` | 旧互換指定。`boundary`がない場合の`periodic`のみ |
 | `boundary.faces.{x_min,x_max,y_min,y_max,z_min,z_max}.type` | `periodic`、`non_reflecting`、`reflective`、`dirichlet`。6面すべて必須 |

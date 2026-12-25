@@ -177,6 +177,23 @@ __device__ inline double hybrid_face_weight_cuda(
       gamma, small_rho, small_p, inverse_dx, inverse_dy, inverse_dz);
   double scaled = (fmax(left_sensor, right_sensor) - sensor_onset)
       / (sensor_full - sensor_onset);
+  // Match mod_convective_hybrid: include contacts even at uniform p and u.
+  // The five normal faces use the existing three-cell halo.
+  constexpr double density_onset = 0.04, density_full = 0.15;
+  constexpr int radius = 2;
+  double rho_l = fmax(q[cell_index(grid, i - radius*di, j - radius*dj, k - radius*dk)], small_rho);
+  double jump = 0.0;
+  #pragma unroll
+  for (int offset = 1 - radius; offset <= 1 + radius; ++offset) {
+    const double rho_r = fmax(
+        q[cell_index(grid, i + offset*di, j + offset*dj, k + offset*dk)], small_rho);
+    const double delta = fabs(rho_r - rho_l);
+    const double total = rho_r + rho_l;
+    if (delta > density_onset*total) jump = fmax(jump, delta / total);
+    rho_l = rho_r;
+  }
+  // max before the monotone smoothstep gives the larger of the two weights.
+  scaled = fmax(scaled, (jump - density_onset) / (density_full - density_onset));
   scaled = fmax(0.0, fmin(1.0, scaled));
   return scaled * scaled * (3.0 - 2.0 * scaled);
 }

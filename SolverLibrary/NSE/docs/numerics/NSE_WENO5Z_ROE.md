@@ -60,7 +60,7 @@ CPU版とCUDA版でSSPRK3の一ステップだけ進め、保存変数が一致�
 
 ## 実装済みKEEP/Roeハイブリッドとの連携
 
-`convective_scheme: hybrid`では、Ducros-pressureセンサーにより面ごとに
+`convective_scheme: hybrid`では、Ducros-pressureと密度差の両センサーにより面ごとに
 KEEP流束とWENO5-Z/Roe流束を連続混合します。現在の依存方向は次です。
 
 ```text

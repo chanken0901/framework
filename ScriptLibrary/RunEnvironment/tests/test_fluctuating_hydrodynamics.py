@@ -1,4 +1,5 @@
 import copy
+import math
 import sys
 import tempfile
 import unittest
@@ -23,7 +24,8 @@ class FluctuatingTests(unittest.TestCase):
         self.case["time"]["use_fixed_dt"] = True
         self.case["time"]["dt"] = 1.e-4
         self.case["physics"]["fluctuating_hydrodynamics"] = {
-            "model": "landau_lifshitz", "boltzmann_number": 1.e-8, "seed": 42}
+            "model": "landau_lifshitz", "seed": 42,
+            "reference": {"density": 1.225, "length": 1.e-5, "gas_constant": 287.05}}
 
     def test_render(self):
         for model in ("constant", "sutherland"):
@@ -34,6 +36,44 @@ class FluctuatingTests(unittest.TestCase):
                     self.assertIn(f'viscosity_model = "{model}"', text)
                     self.assertIn("fh_enabled = .true.", text)
                     self.assertIn("fh_seed = 42", text)
+
+    def test_reference_conversion_and_scaling(self):
+        def rendered_beta(profile):
+            text = render_nse(self.case, self.manifest, profile)
+            line, = (line for line in text.splitlines() if line.strip().startswith("fh_boltzmann_number ="))
+            return float(line.split("=")[1])
+
+        expected = 1.380649e-23 / (1.225 * 287.05 * 1.e-15)
+        ref = self.case["physics"]["fluctuating_hydrodynamics"]["reference"]
+        for profile in ("cpu_mpi", "cuda_single", "cuda_mpi"):
+            self.assertTrue(math.isclose(rendered_beta(profile), expected, rel_tol=1.e-14))
+        self.case["grid"]["nx"] *= 2
+        self.case["time"]["dt"] *= 0.5
+        ref["temperature"] = 300.0
+        self.assertTrue(math.isclose(rendered_beta("cuda_single"), expected, rel_tol=1.e-14))
+        ref["length"] *= 2
+        self.assertTrue(math.isclose(rendered_beta("cuda_single"), expected / 8, rel_tol=1.e-14))
+
+    def test_reference_validation_and_removed_direct_setting(self):
+        config = self.case["physics"]["fluctuating_hydrodynamics"]
+        ref = config.pop("reference")
+        with self.assertRaisesRegex(CaseInputError, "reference"):
+            render_nse(self.case, self.manifest, "cpu_mpi")
+        for fields in ({}, {"reference": ref}):
+            config.update(fields, boltzmann_number=1.e-6)
+            with self.assertRaisesRegex(CaseInputError, "boltzmann_number.*config.reference"):
+                render_nse(self.case, self.manifest, "cpu_mpi")
+        del config["boltzmann_number"]
+        for key in ref:
+            config["reference"] = {k: v for k, v in ref.items() if k != key}
+            with self.assertRaisesRegex(CaseInputError, "reference." + key):
+                render_nse(self.case, self.manifest, "cpu_mpi")
+        for key, value in [("density", 0), ("length", -1), ("length", 1.e-200),
+                           ("length", 1.e200), ("gas_constant", True), ("gas_constant", float("nan")),
+                           ("temperature", float("inf")), ("gas_const", 287.05)]:
+            config["reference"] = {**ref, key: value}
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(CaseInputError, "reference"):
+                render_nse(self.case, self.manifest, "cuda_single")
 
     def test_mapped_convection_profiles_and_boundary_guard(self):
         for profile in ('cpu_mpi', 'cuda_single', 'cuda_mpi'):
@@ -134,8 +174,7 @@ class FluctuatingTests(unittest.TestCase):
             with self.assertRaises(ValueError): apply_template_overrides(text,changes)
 
     def test_invalid(self):
-        for key, value in [("boltzmann_number", -1), ("boltzmann_number", float("nan")),
-                           ("boltzmann_number", True), ("seed", -1), ("seed", 2**31),
+        for key, value in [("seed", -1), ("seed", 2**31),
                            ("seed", True), ("enabled", "yes"), ("model", "random_force"),
                            ("typo", 1)]:
             case = copy.deepcopy(self.case)

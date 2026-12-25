@@ -13,6 +13,7 @@ from typing import Any
 
 from case_support.case_configuration import (
     CaseConfigurationError,
+    ResolvedCaseConfiguration,
     resolve_case_configuration,
     write_resolved_case,
 )
@@ -1891,6 +1892,40 @@ def _common_values(
     return values
 
 
+BOLTZMANN_CONSTANT_SI = 1.380649e-23  # J/K
+
+
+def _fh_boltzmann_number(config: dict[str, Any], label: str) -> float:
+    """Convert SI reference scales once. Cell volume, dt and local T enter in the solver."""
+    path = f"{label}.reference"
+    reference = _mapping(config.get("reference"), path)
+    unknown = set(reference) - {"density", "length", "gas_constant", "temperature"}
+    if unknown:
+        raise CaseInputError(f"unknown {path} keys: {sorted(map(str, unknown))}")
+    density = _positive_float(reference.get("density"), f"{path}.density")
+    length = _positive_float(reference.get("length"), f"{path}.length")
+    gas_constant = _positive_float(reference.get("gas_constant"), f"{path}.gas_constant")
+    if "temperature" in reference:
+        # Optional metadata in K. With theta = p/rho, T_ref cancels from beta.
+        _positive_float(reference["temperature"], f"{path}.temperature")
+    try:
+        beta = BOLTZMANN_CONSTANT_SI / (density * gas_constant * length**3)
+    except (OverflowError, ZeroDivisionError) as exc:
+        raise CaseInputError(f"{path} gives an out-of-range thermal noise scale; check SI units") from exc
+    if not math.isfinite(beta) or beta <= 0:
+        raise CaseInputError(f"{path} gives an out-of-range thermal noise scale; check SI units")
+    return beta
+
+
+def _reject_legacy_fh_scale(config: dict[str, Any]) -> None:
+    if "boltzmann_number" in config:
+        raise CaseInputError(
+            "boltzmann_number is no longer supported. Remove it and set "
+            "config.reference.density (kg/m^3), length (m) and gas_constant (J/(kg K)) "
+            "in config/fluctuating_hydrodynamics.yaml."
+        )
+
+
 def _resolve_nse_fh(case, nse, backend):
     label = "physics.fluctuating_hydrodynamics"
     if any(key.startswith("fh_") for key in nse):
@@ -1899,7 +1934,8 @@ def _resolve_nse_fh(case, nse, backend):
     if raw is None:
         return {}
     config = _mapping(raw, label)
-    unknown = set(config) - {"enabled", "model", "boltzmann_number", "seed", "boundary_models"}
+    _reject_legacy_fh_scale(config)
+    unknown = set(config) - {"enabled", "model", "reference", "seed", "boundary_models"}
     if unknown:
         raise CaseInputError(f"unknown {label} keys: {sorted(unknown)}")
     enabled = config.get("enabled", True)
@@ -1929,10 +1965,7 @@ def _resolve_nse_fh(case, nse, backend):
         modes.append(int(mode == "thermal_reservoir"))
     _positive_float(nse.get("reynolds"), "physics.nse.reynolds")
     _positive_float(nse.get("prandtl", 0.72), "physics.nse.prandtl")
-    beta = config.get("boltzmann_number")
-    if isinstance(beta, bool):
-        raise CaseInputError(f"{label}.boltzmann_number must be numeric")
-    beta = _positive_float(beta, f"{label}.boltzmann_number", allow_zero=True)
+    beta = _fh_boltzmann_number(config, label)
     seed = config.get("seed", 13579)
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 2147483647:
         raise CaseInputError(f"{label}.seed must be an integer in [0, 2147483647]")
@@ -3802,6 +3835,30 @@ def render_nse_multicomponent(
     return "\n".join(lines)
 
 
+def pending_case_parameters(configuration: ResolvedCaseConfiguration) -> list[str]:
+    """Point users to the editable extension file for missing reference scales."""
+    from case_support.case_placeholders import required_paths
+
+    case = configuration.document
+    prefix = "physics.fluctuating_hydrodynamics."
+    config = nested(case, "physics.fluctuating_hydrodynamics")
+    if isinstance(config, dict):
+        # Older drafts may still have the removed key set to __REQUIRED__.
+        _reject_legacy_fh_scale(config)
+    disabled = isinstance(config, dict) and config.get("enabled") is False
+    sidecar = configuration.extension_paths.get("fluctuating_hydrodynamics")
+    pending = []
+    for key in required_paths(case):
+        if key.startswith(prefix):
+            if disabled:
+                continue
+            if sidecar:
+                relative = sidecar.relative_to(configuration.source_paths[0].parent)
+                key = f"{relative.as_posix()} (config.{key[len(prefix):]})"
+        pending.append(key)
+    return pending
+
+
 def render_case_input(
     case_path: Path,
     manifest_path: Path,
@@ -3812,11 +3869,10 @@ def render_case_input(
 ) -> tuple[str, str]:
     configuration = resolve_case_configuration(case_path)
     case = configuration.document
-    from case_support.case_placeholders import required_paths
-    pending = required_paths(case)
+    pending = pending_case_parameters(configuration)
     if pending:
         raise CaseInputError(
-            "case.yaml has unset required parameters: " + ", ".join(pending)
+            "unset required parameters: " + ", ".join(pending)
             + ". Replace __REQUIRED__ values; see docs/README.md."
         )
     manifest = _mapping(load_yaml(manifest_path), "solver manifest")

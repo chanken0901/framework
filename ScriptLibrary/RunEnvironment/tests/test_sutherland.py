@@ -62,7 +62,8 @@ class SutherlandInputTests(unittest.TestCase):
         self.case['physics']['nse']['reynolds_number'] = 100.
         self.case['numerics']['viscous_scheme'] = 'central6'
         self.case['physics']['fluctuating_hydrodynamics'] = {
-            'model':'landau_lifshitz', 'boltzmann_number':1.e-8, 'seed':42}
+            'model':'landau_lifshitz', 'seed':42,
+            'reference': {'density':1.225, 'length':1.e-5, 'gas_constant':287.05}}
         text = render_nse(self.case, self.manifest, 'cpu_mpi')
         self.assertIn('viscosity_model = "sutherland"', text)
         self.assertIn('fh_enabled = .true.', text)

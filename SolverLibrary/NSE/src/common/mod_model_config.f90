@@ -13,6 +13,10 @@ module mod_model_config
   public :: nse_face_x_min, nse_face_x_max, nse_face_y_min
   public :: nse_face_y_max, nse_face_z_min, nse_face_z_max
 
+  ! Fixed part of every hybrid flux. Keep in sync with nse_cuda_hybrid.cuh.
+  real(dp), parameter, public :: density_jump_onset = 0.04_dp, density_jump_full = 0.15_dp
+  integer, parameter, public :: density_jump_radius = 2
+
   integer, parameter :: nse_boundary_face_count = 6
   integer, parameter :: nse_face_x_min = 1
   integer, parameter :: nse_face_x_max = 2
@@ -286,6 +290,10 @@ contains
       cfg%hybrid_sensor_onset
     write(u,'(A,ES16.8)') 'hybrid_sensor_full  = ', &
       cfg%hybrid_sensor_full
+    if (cfg%convective_scheme == 'hybrid') then
+      write(u,'(A,F4.2,A,F4.2,A,I0)') 'hybrid density jump: onset=', density_jump_onset, &
+        ' full=', density_jump_full, ' face radius=', density_jump_radius
+    end if
     write(u,'(A,A)') 'viscous_scheme    = ', trim(cfg%viscous_scheme)
     write(u,'(A,A)') 'boundary_condition = ', trim(cfg%boundary_condition)
     do face = 1, nse_boundary_face_count
