@@ -33,6 +33,7 @@ components:
       - src/extensions/fluctuating/mod_nse_fluctuating.f90
       - src/forcing/mod_nse_forcing_common.f90
       - src/grid/mod_grid_fvm.f90
+      - src/boundary/mod_nse_nrbc.f90
       - src/grid/mod_grid_axis.f90
       - src/numerics/reconstruction/mod_reconstruction_nonuniform.f90
       - src/numerics/viscous/mod_viscous_fv2.f90
@@ -65,6 +66,7 @@ components:
     cmake_role: library
     files:
       - src/init/mod_init_taylor_green.f90
+      - src/init/mod_init_temporal_planar_jet.f90
       - src/init/mod_init_imported_turbulence.f90
       - src/init/mod_init_shock_turbulence.f90
       - src/init/mod_init_shock_tube_turbulence.f90
@@ -168,6 +170,7 @@ components:
       - examples/nonuniform_tgv.case.yaml
       - tools/slf_to_paraview_merged_cropghost.py
       - tools/nse_turbulence_statistics.py
+      - tools/temporal_jet_statistics.py
       - tools/nse_shock_analysis.py
       - docs/postprocess/NSE_SHOCK_ANALYSIS.md
       - tools/slf_fft.py
@@ -180,6 +183,7 @@ components:
       - docs/physics/NSE_FORCING.md
       - docs/physics/NSE_TRANSPORT.md
       - docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md
+      - docs/physics/NSE_TEMPORAL_PLANAR_JET.md
       - docs/physics/NSE_HIT_DISTRIBUTED_FFT.md
       - docs/overview/NSE_MODULE_DESIGN.md
       - docs/numerics/NSE_WENO5Z_ROE.md
@@ -280,6 +284,10 @@ components:
       - tests/test_fluctuating.f90
       - tests/test_mapped_fluctuating.f90
       - tests/check_mapped_fh.py
+      - tests/check_temporal_jet.py
+      - tests/check_nrbc_reflection.py
+      - tests/check_nrbc_thermal.py
+      - tests/check_jet_thermal_spectrum.py
       - tests/input_fluctuating.dat
       - tests/test_imported_turbulence.f90
       - tests/test_prepare_imported_turbulence.py
@@ -307,6 +315,9 @@ components:
       - tests/test_hit_isotropy_math.f90
       - tests/test_forcing_coefficients.f90
       - tests/test_nse_turbulence_statistics.py
+      - tests/test_temporal_jet_statistics.py
+      - tests/test_temporal_planar_jet.f90
+      - tests/test_nrbc.f90
 
 profiles:
   cpu_mpi:

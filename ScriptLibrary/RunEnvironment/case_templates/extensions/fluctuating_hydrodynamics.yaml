@@ -2,6 +2,7 @@ schema_version: 1
 extension: fluctuating_hydrodynamics
 config:
   enabled: true
+  noise_enabled: true  # false なら同じ粘性・熱伝導演算を維持して確率項だけを停止
   model: landau_lifshitz
   # 基準量の既定値です。対象の気体と無次元化に合わせて変更してください。
   reference:
@@ -10,9 +11,11 @@ config:
     gas_constant: 287.05    # 比気体定数 [J/(kg K)]
     # temperature: 300.0    # 記録用 [K]。有効にしても初期温度や計算結果は変わりません。
   seed: 13579
-  # Optional per NON_REFLECTING face only. Omitted faces use no_external_noise.
+  # Set these only on NON_REFLECTING faces. Characteristic relaxation defaults
+  # to no_external_noise. delgado_dejoan_2008 requires thermal_reservoir on both
+  # y faces, including when noise_enabled is false.
   # Uses boundary.faces.<face>.reference_state (rho, velocity, pressure).
-  # thermal_reservoir matches viscous/thermal transport, not acoustic damping.
+  # thermal_reservoir supplies the matching viscous and thermal fluxes.
   # boundary_models:
   #   x_min: no_external_noise
   #   x_max: thermal_reservoir

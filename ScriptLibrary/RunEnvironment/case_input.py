@@ -133,6 +133,7 @@ GPE_KEYS = (
 
 NSE_KEYS = (
     "fh_enabled", "fh_boltzmann_number", "fh_seed", "fh_boundary_model",
+    "jet_theta", "jet_rms", "jet_length", "jet_seed", "jet_sponge_width", "jet_sponge_strength",
     "nv",
     "nghost",
     "gamma",
@@ -190,6 +191,8 @@ NSE_KEYS = (
     "boundary_z_max_reference_v",
     "boundary_z_max_reference_w",
     "boundary_z_max_reference_p",
+    "boundary_nrbc_formulation",
+    "boundary_nrbc_delta_r",
     "boundary_relaxation_strength",
     "boundary_length_scale",
     "time_integrator",
@@ -269,6 +272,9 @@ NSE_ALIASES = {
     "reynolds_number": "reynolds",
     "prandtl_number": "prandtl",
 }
+
+DELGADO_DEJOAN_2008 = "delgado_dejoan_2008"
+DEFAULT_NRBC_DELTA_R = 0.4
 
 NSE_BOUNDARY_FACES = (
     "x_min",
@@ -417,7 +423,7 @@ def _positive_float(value: Any, label: str, *, allow_zero: bool = False) -> floa
         raise CaseInputError(f"{label} must be a number")
     try:
         number = float(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise CaseInputError(f"{label} must be a number") from exc
     if not math.isfinite(number):
         raise CaseInputError(f"{label} must be finite")
@@ -1190,6 +1196,48 @@ def _resolve_nse_imported_turbulence(
     }
 
 
+def _resolve_nse_non_reflecting(config: dict[str, Any]) -> dict[str, Any]:
+    label = "boundary.non_reflecting"
+    formulation = _canonical_selector(str(config.get("formulation", "characteristic_relaxation")))
+    if formulation == DELGADO_DEJOAN_2008:
+        allowed = {"formulation", "delta_r"}
+    elif formulation == "characteristic_relaxation":
+        allowed = {"formulation", "relaxation_strength", "length_scale"}
+    else:
+        raise CaseInputError(
+            f"{label}.formulation must be characteristic_relaxation or {DELGADO_DEJOAN_2008}"
+        )
+    unknown = sorted(set(config) - allowed)
+    if unknown:
+        raise CaseInputError(f"unknown {label} key(s) for {formulation}: " + ", ".join(unknown))
+    if formulation == DELGADO_DEJOAN_2008:
+        return {
+            "boundary_nrbc_formulation": formulation,
+            "boundary_nrbc_delta_r": _positive_float(
+                config.get("delta_r", DEFAULT_NRBC_DELTA_R), f"{label}.delta_r"
+            ),
+        }
+
+    # Preserve the original namelist for legacy readers and pre-existing cases.
+    relaxation = _positive_float(
+        config.get("relaxation_strength", 0.1), f"{label}.relaxation_strength", allow_zero=True
+    )
+    length_value = config.get("length_scale", "auto")
+    if isinstance(length_value, str):
+        if _canonical_selector(length_value) != "auto":
+            raise CaseInputError(f"{label}.length_scale must be AUTO or positive")
+        length_scale = -1.0
+    else:
+        length_scale = _positive_float(length_value, f"{label}.length_scale")
+    return {"boundary_relaxation_strength": relaxation, "boundary_length_scale": length_scale}
+
+
+def _reject_delgado_dejoan_outside_nse(case: dict[str, Any]) -> None:
+    formulation = nested(case, "boundary.non_reflecting.formulation")
+    if _canonical_selector(str(formulation)) == DELGADO_DEJOAN_2008:
+        raise CaseInputError(f"{DELGADO_DEJOAN_2008} is available only for single-component NSE")
+
+
 def _resolve_nse_boundary(
     case: dict[str, Any],
     *,
@@ -1252,43 +1300,7 @@ def _resolve_nse_boundary(
         boundary_map.get("non_reflecting", {}),
         "boundary.non_reflecting",
     )
-    allowed_non_reflecting = {
-        "formulation",
-        "relaxation_strength",
-        "length_scale",
-    }
-    unknown_non_reflecting = sorted(
-        set(non_reflecting) - allowed_non_reflecting
-    )
-    if unknown_non_reflecting:
-        raise CaseInputError(
-            "unknown boundary.non_reflecting key(s): "
-            + ", ".join(unknown_non_reflecting)
-        )
-    formulation = _canonical_selector(
-        str(non_reflecting.get("formulation", "characteristic_relaxation"))
-    )
-    if formulation != "characteristic_relaxation":
-        raise CaseInputError(
-            "boundary.non_reflecting.formulation must be "
-            "CHARACTERISTIC_RELAXATION"
-        )
-    relaxation = _positive_float(
-        non_reflecting.get("relaxation_strength", 0.1),
-        "boundary.non_reflecting.relaxation_strength",
-        allow_zero=True,
-    )
-    length_value = non_reflecting.get("length_scale", "auto")
-    if isinstance(length_value, str):
-        if _canonical_selector(length_value) != "auto":
-            raise CaseInputError(
-                "boundary.non_reflecting.length_scale must be AUTO or positive"
-            )
-        length_scale = -1.0
-    else:
-        length_scale = _positive_float(
-            length_value, "boundary.non_reflecting.length_scale"
-        )
+    values = _resolve_nse_non_reflecting(non_reflecting)
 
     resolved_reference_states: dict[
         str, tuple[float, tuple[float, float, float], float]
@@ -1345,10 +1357,6 @@ def _resolve_nse_boundary(
             pressure,
         )
 
-    values: dict[str, Any] = {
-        "boundary_relaxation_strength": relaxation,
-        "boundary_length_scale": length_scale,
-    }
     face_types: dict[str, str] = {}
     for face in NSE_BOUNDARY_FACES:
         face_config = _mapping(faces[face], f"boundary.faces.{face}")
@@ -1802,8 +1810,8 @@ def _grid_mapping_values(case: dict[str, Any], equation: str) -> list[tuple[str,
     if unknown:
         raise CaseInputError(f"unknown grid.mapping keys: {sorted(unknown)}")
     kind = mapping.get("type", "uniform")
-    if kind not in ("uniform", "sinh"):
-        raise CaseInputError("grid.mapping.type must be uniform or sinh")
+    if kind not in ("uniform", "sinh", "atanh"):
+        raise CaseInputError("grid.mapping.type must be uniform, sinh or atanh")
     strength = mapping.get("strength", [0.0, 0.0, 0.0])
     if not isinstance(strength, list) or len(strength) != 3:
         raise CaseInputError("grid.mapping.strength must contain three numbers [x,y,z]")
@@ -1818,14 +1826,14 @@ def _grid_mapping_values(case: dict[str, Any], equation: str) -> list[tuple[str,
         if kind != "uniform":
             raise CaseInputError("nonuniform grid.mapping is only available for NSE geometry preview")
         return []
-    if kind == "sinh":
+    if kind != "uniform":
         nghost = nested(case, "grid.nghost", 3)
         if type(nghost) is not int or nghost < 3:
-            raise CaseInputError("sinh grid requires integer grid.nghost >= 3")
+            raise CaseInputError(f"{kind} grid requires integer grid.nghost >= 3")
         for key in ("nx", "ny", "nz"):
             n = nested(case, f"grid.{key}")
             if type(n) is not int or n < nghost:
-                raise CaseInputError(f"sinh grid requires grid.{key} >= grid.nghost")
+                raise CaseInputError(f"{kind} grid requires grid.{key} >= grid.nghost")
     return [("grid_mapping", kind), ("grid_stretch", strength)]
 
 
@@ -1895,6 +1903,87 @@ def _common_values(
 BOLTZMANN_CONSTANT_SI = 1.380649e-23  # J/K
 
 
+def _resolve_temporal_planar_jet(case, nse):
+    """Nagata et al. (2018), Sec. II. Scales h, u_J, rho_a imply theta_a = p_a*."""
+    label = "flow.temporal_planar_jet"
+    jet = _mapping(_required(case, label), label)
+    allowed = {"theta", "rms", "length", "seed", "sponge_width", "sponge_strength"}
+    if set(jet) - allowed:
+        raise CaseInputError(f"unknown {label} keys: {sorted(set(jet) - allowed)}")
+    seed = jet.get("seed")
+    if type(seed) is not int or not 0 <= seed <= 2147483647:
+        raise CaseInputError(f"{label}.seed must be a non-negative 32-bit integer")
+    nse["jet_seed"] = seed
+    for key in allowed - {"seed"}:
+        nse["jet_" + key] = _positive_float(
+            jet.get(key), f"{label}.{key}", allow_zero=key not in {"theta", "length"})
+    y_min = _finite_float(_required(case, "grid.y_min"), "grid.y_min")
+    y_max = _finite_float(_required(case, "grid.y_max"), "grid.y_max")
+    if nse["jet_sponge_width"] >= (y_max - y_min) / 2 - 0.5:
+        raise CaseInputError(f"{label}.sponge_width must be less than Ly/2 - 0.5")
+    if nse["jet_sponge_strength"] > 1:
+        raise CaseInputError(f"{label}.sponge_strength must be in [0,1]")
+
+    for key in ("mach", "reynolds", "gamma", "rho0", "prandtl"):
+        nse[key] = _positive_float(nse.get(key), f"physics.nse.{key}")
+    if nse["gamma"] <= 1 or nse["rho0"] != 1:
+        raise CaseInputError("temporal_planar_jet requires gamma > 1 and rho0 = 1")
+    if nse["viscosity_model"] != "sutherland" or nse.get("viscous_scheme") == "none":
+        raise CaseInputError("temporal_planar_jet requires viscous transport with Sutherland's law")
+    velocity_scale_squared = nse["gamma"] * (nse["mach"] * nse["mach"])
+    if not math.isfinite(velocity_scale_squared) or velocity_scale_squared <= 0:
+        raise CaseInputError("temporal_planar_jet Mach number is out of range")
+    theta = 1 / velocity_scale_squared
+    if not math.isfinite(theta) or theta <= nse.get("small_p", 1e-12):
+        raise CaseInputError("temporal_planar_jet ambient pressure must be finite and above small_p")
+    # mu*(theta_a) = 1 / Re_J. Do not leave stale transport inputs when editing M_J.
+    for key, target in (("viscosity_temperature_ref", theta), ("sutherland_ratio", 110.4 / 300.0)):
+        if key in nested(case, "physics.nse", {}) and not math.isclose(nse[key], target):
+            raise CaseInputError(f"temporal_planar_jet requires {key}={target} (omit to compute automatically)")
+        nse[key] = target
+    return {"temporal_planar_jet.ambient": (1.0, (0.0, 0.0, 0.0), theta)}
+
+
+def _validate_nse_nrbc(nse: dict[str, Any], flow_type: str) -> None:
+    formulation = nse.get("boundary_nrbc_formulation")
+    if formulation != DELGADO_DEJOAN_2008 and flow_type != "temporal_planar_jet":
+        return
+    # The jet and the acoustic formulation share the same boundary layout.
+    for face in NSE_BOUNDARY_FACES:
+        expected = "non_reflecting" if face.startswith("y") else "periodic"
+        if nse.get(f"boundary_{face}") != expected:
+            raise CaseInputError(f"{formulation or flow_type} requires boundary.faces.{face}.type: {expected}")
+    if formulation == DELGADO_DEJOAN_2008:
+        if nse.get("nv", 5) != 5:
+            raise CaseInputError(f"{formulation} requires single-component NSE (nv=5)")
+        if nse.get("viscous_scheme") not in {"central6", "fv2"}:
+            raise CaseInputError(f"{formulation} requires viscous transport (central6 or fv2)")
+        nse["reynolds"] = _positive_float(nse.get("reynolds"), "physics.nse.reynolds_number")
+        if {"boundary_relaxation_strength", "boundary_length_scale"} & nse.keys():
+            raise CaseInputError(f"{formulation} cannot use boundary_relaxation_strength or boundary_length_scale")
+
+
+def _validate_temporal_planar_jet(common, nse):
+    sx, sy, sz = common.get("grid_stretch", (0, 0, 0))
+    if common.get("grid_mapping") != "atanh" or sx or sz or sy <= 0:
+        raise CaseInputError("temporal_planar_jet requires atanh stretching in y only")
+    ambient = {"rho": 1, "u": 0, "v": 0, "w": 0, "p": nse["viscosity_temperature_ref"]}
+    for face in ("y_min", "y_max"):
+        for key, value in ambient.items():
+            if not math.isclose(nse[f"boundary_{face}_reference_{key}"], value):
+                raise CaseInputError(f"boundary.faces.{face} requires the temporal_planar_jet.ambient state")
+
+
+def _jet_reference_si(nse):
+    """Air at 300 K, 101300 Pa. Evaluate mu_J from the paper's 273 K anchor."""
+    temperature, gas_constant = 300.0, 287.0
+    rho = 101300.0 / (gas_constant * temperature)
+    mu = 1.724e-5 * (temperature / 273.0)**1.5 * (273.0 + 110.4) / (temperature + 110.4)
+    u_jet = nse["mach"] * math.sqrt(nse["gamma"] * gas_constant * temperature)
+    return {"density": rho, "length": nse["reynolds"] * mu / (rho * u_jet),
+            "temperature": temperature, "gas_constant": gas_constant}
+
+
 def _fh_boltzmann_number(config: dict[str, Any], label: str) -> float:
     """Convert SI reference scales once. Cell volume, dt and local T enter in the solver."""
     path = f"{label}.reference"
@@ -1935,12 +2024,15 @@ def _resolve_nse_fh(case, nse, backend):
         return {}
     config = _mapping(raw, label)
     _reject_legacy_fh_scale(config)
-    unknown = set(config) - {"enabled", "model", "reference", "seed", "boundary_models"}
+    unknown = set(config) - {"enabled", "noise_enabled", "model", "reference", "seed", "boundary_models"}
     if unknown:
         raise CaseInputError(f"unknown {label} keys: {sorted(unknown)}")
     enabled = config.get("enabled", True)
     if not isinstance(enabled, bool):
         raise CaseInputError(f"{label}.enabled must be boolean")
+    noise_enabled = config.get("noise_enabled", True)
+    if not isinstance(noise_enabled, bool):
+        raise CaseInputError(f"{label}.noise_enabled must be boolean")
     if config.get("model", "landau_lifshitz") != "landau_lifshitz":
         raise CaseInputError(f"{label}.model must be landau_lifshitz")
     if not enabled:
@@ -1958,14 +2050,26 @@ def _resolve_nse_fh(case, nse, backend):
         if kind not in {"periodic", "non_reflecting"}:
             raise CaseInputError("Landau-Lifshitz extension requires periodic or non_reflecting boundaries")
         mode = boundary_models.get(face, "no_external_noise")
-        if mode not in {"no_external_noise", "thermal_reservoir"}:
+        if mode not in ("no_external_noise", "thermal_reservoir"):
             raise CaseInputError(f"invalid {label}.boundary_models.{face}")
         if face in boundary_models and kind != "non_reflecting":
             raise CaseInputError(f"{label}.boundary_models.{face} requires non_reflecting")
+        if (nse.get("boundary_nrbc_formulation") == DELGADO_DEJOAN_2008
+                and kind == "non_reflecting" and mode != "thermal_reservoir"):
+            raise CaseInputError(
+                f"{DELGADO_DEJOAN_2008} requires {label}.boundary_models.{face}: thermal_reservoir"
+            )
         modes.append(int(mode == "thermal_reservoir"))
     _positive_float(nse.get("reynolds"), "physics.nse.reynolds")
     _positive_float(nse.get("prandtl", 0.72), "physics.nse.prandtl")
+    if config.get("reference") == "temporal_planar_jet":
+        if "jet_theta" not in nse:
+            raise CaseInputError("reference: temporal_planar_jet requires flow.type: temporal_planar_jet")
+        config = {**config, "reference": _jet_reference_si(nse)}
     beta = _fh_boltzmann_number(config, label)
+    if not noise_enabled:
+        # Keep the matched deterministic transport operator and its boundary closure.
+        beta = 0.0
     seed = config.get("seed", 13579)
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 2147483647:
         raise CaseInputError(f"{label}.seed must be an integer in [0, 2147483647]")
@@ -1981,8 +2085,8 @@ def _validate_nonuniform_nse(common: dict[str, Any], nse: dict[str, Any]) -> Non
         return
     if nse.get("nv", 5) != 5:
         raise CaseInputError("Nonuniform production supports single-component NSE only")
-    if common.get("initial_condition") not in {"taylor_green", "uniform_flow"}:
-        raise CaseInputError("Nonuniform production requires flow.type=taylor_green or uniform_flow")
+    if common.get("initial_condition") not in {"taylor_green", "uniform_flow", "temporal_planar_jet"}:
+        raise CaseInputError("Nonuniform production requires flow.type=taylor_green, uniform_flow or temporal_planar_jet")
     if common.get("restart_file") and Path(common["restart_file"]).suffix != ".slf":
         raise CaseInputError("Nonuniform restart requires SLF with grid metadata")
     if common.get("output_format", "slf") not in {"slf", "vtr"}:
@@ -2019,6 +2123,10 @@ def render_nse(
         manifest, profile_name
     )
     nse = dict(_mapping(nested(case, "physics.nse", {}), "physics.nse"))
+    if any(key.startswith("jet_") for key in nse):
+        raise CaseInputError("use flow.temporal_planar_jet, not physics.nse.jet_* overrides")
+    if any(key.startswith("boundary_nrbc_") for key in nse):
+        raise CaseInputError("set boundary.non_reflecting instead of physics.nse.boundary_nrbc_*")
     source_parameters = _source_nse_parameters(case, case_dir)
     if source_parameters is not None:
         case = copy.deepcopy(case)
@@ -2106,6 +2214,8 @@ def render_nse(
     nse.update(tube_values)
     flow_states = dict(shock_states)
     flow_states.update(tube_states)
+    if _canonical_selector(str(_required(case, "flow.type"))) == "temporal_planar_jet":
+        flow_states.update(_resolve_temporal_planar_jet(case, nse))
     imported_turbulence_values = _resolve_nse_imported_turbulence(
         case,
         case_dir=case_dir,
@@ -2255,6 +2365,7 @@ def render_nse(
             nse.pop(key, None)
     if nse.get("time_integrator") in {"rk3", "ssp_rk3", "ssp-rk3"}:
         nse["time_integrator"] = "ssprk3"
+    _validate_nse_nrbc(nse, flow_type)
     nse.update(_resolve_nse_fh(case, nse, backend))
     lines = [
         "! Automatically generated from case.yaml and referenced extensions.",
@@ -2290,6 +2401,11 @@ def render_nse(
             restart_path = (case_dir / restart_path).resolve()
         common.append(("restart_file", restart_path.as_posix()))
     common.append(("cuda_device", nested(case, "solver.cuda_device", 0)))
+    if flow_type == "temporal_planar_jet":
+        _validate_temporal_planar_jet(dict(common), nse)
+        if nested(case, "physics.fluctuating_hydrodynamics.reference") == "temporal_planar_jet":
+            ref = _jet_reference_si(nse)
+            lines.insert(2, f"! Jet SI scales: rho={ref['density']:.16g} kg/m^3, h={ref['length']:.16g} m, R=287 J/(kg K), T=300 K.")
     _validate_nonuniform_nse(dict(common), nse)
     _append(lines, common)
     lines.extend(["/", "", "&nse"])
@@ -2303,6 +2419,7 @@ def render_nse(
 def render_gpe(
     case: dict[str, Any], manifest: dict[str, Any], profile_name: str
 ) -> str:
+    _reject_delgado_dejoan_outside_nse(case)
     if nested(case, "physics.fluctuating_hydrodynamics") is not None:
         raise CaseInputError("Landau-Lifshitz extension is available only for single-component NSE")
     _, use_mpi, use_openmp, backend = _profile_settings(manifest, profile_name)
@@ -3059,6 +3176,7 @@ def render_nse_multicomponent(
     case: dict[str, Any], profile_name: str | None = None
 ) -> str:
     # Never accept standard NSE controls that this separate solver does not consume.
+    _reject_delgado_dejoan_outside_nse(case)
     forcing = _mapping(case.get("forcing", {}), "forcing")
     if forcing and (set(forcing) - {"type"} or forcing.get("type") != "none"):
         raise CaseInputError("forcing is not implemented for nse_multicomponent; it must not be silently ignored")

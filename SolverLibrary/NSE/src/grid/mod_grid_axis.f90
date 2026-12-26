@@ -5,7 +5,7 @@ module mod_grid_axis
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
-  public :: grid_axis,build_axis,build_sinh_axis,axis_derivative_weights
+  public :: grid_axis,build_axis,build_sinh_axis,build_mapped_axis,axis_derivative_weights
   public :: prepare_axis_weno
   public :: pack_axis_geometry
   type :: grid_axis
@@ -61,23 +61,39 @@ contains
     real(dp), intent(in) :: lower,upper,strength
     logical, intent(in) :: periodic
     type(grid_axis), intent(out) :: axis
+    call build_mapped_axis('sinh',n,ng,lower,upper,strength,periodic,axis)
+  end subroutine
+
+  subroutine build_mapped_axis(mapping,n,ng,lower,upper,strength,periodic,axis)
+    character(*), intent(in) :: mapping
+    integer, intent(in) :: n,ng
+    real(dp), intent(in) :: lower,upper,strength
+    logical, intent(in) :: periodic
+    type(grid_axis), intent(out) :: axis
     real(dp), allocatable :: edges(:)
     real(dp) :: s,fraction
     integer :: i
     call check(n>=3.and.ng>=3.and.ng<=n,'Axis requires n>=ng>=3')
     call check(all(ieee_is_finite([lower,upper,strength])),'Nonfinite axis bounds/strength')
     call check(upper>lower.and.strength>=0.and.strength<=20,'Invalid axis bounds/strength')
+    call check(mapping=='sinh'.or.mapping=='atanh'.or.(mapping=='uniform'.and.strength==0), &
+      'Invalid grid mapping')
     allocate(edges(0:n))
-    do i=0,n
+    ! Map n+1 faces of n cells. Set endpoints exactly, since tanh can round
+    ! to one at large strengths and atanh(1) is singular.
+    edges(0)=lower;edges(n)=upper
+    do i=1,n-1
       s=real(i,dp)/n
       if(strength<sqrt(epsilon(strength))) then
         fraction=s
+      else if(mapping=='atanh') then
+        ! Nagata et al., Phys. Fluids 30, 105109 (2018), Eq. (11).
+        fraction=.5_dp*(1+atanh(tanh(strength)*(2*s-1))/strength)
       else
         fraction=.5_dp*(1+sinh(strength*(2*s-1))/sinh(strength))
       end if
       edges(i)=lower+(upper-lower)*fraction
     end do
-    edges(0)=lower;edges(n)=upper
     call build_axis(edges,ng,periodic,axis)
   end subroutine
 

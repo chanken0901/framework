@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from case_input import CaseInputError, render_nse, render_nse_multicomponent
+from case_input import CaseInputError, render_gpe, render_nse, render_nse_multicomponent
 from case_support.case_configuration import resolve_case_configuration
 import test_case_input
 
@@ -98,6 +98,22 @@ class FluctuatingTests(unittest.TestCase):
         self.case["physics"]["fluctuating_hydrodynamics"] = {"enabled": False}
         self.assertIn("fh_enabled = .false.", render_nse(self.case, self.manifest, "cpu_mpi"))
 
+    def test_noise_only_switch(self):
+        config = self.case["physics"]["fluctuating_hydrodynamics"]
+        default = render_nse(self.case, self.manifest, "cpu_mpi")
+        config["noise_enabled"] = True
+        self.assertEqual(default, render_nse(self.case, self.manifest, "cpu_mpi"))
+        config["noise_enabled"] = False
+        matched = render_nse(self.case, self.manifest, "cpu_mpi")
+        self.assertIn("fh_enabled = .true.", matched)
+        self.assertIn("fh_boltzmann_number = 0\n", matched)
+        config["noise_enabled"] = "false"
+        with self.assertRaisesRegex(CaseInputError, "noise_enabled"):
+            render_nse(self.case, self.manifest, "cpu_mpi")
+        config.update(noise_enabled=True, reference="temporal_planar_jet")
+        with self.assertRaisesRegex(CaseInputError, "requires flow.type"):
+            render_nse(self.case, self.manifest, "cpu_mpi")
+
     def test_open_boundary_models_all_faces_and_profiles(self):
         faces = ('x_min','x_max','y_min','y_max','z_min','z_max')
         for axis in ('x','y','z'):
@@ -128,6 +144,89 @@ class FluctuatingTests(unittest.TestCase):
         self.case['physics']['fluctuating_hydrodynamics']['boundary_models'] = {'x_min':'thermal_reservoir'}
         with self.assertRaisesRegex(CaseInputError,'non_reflecting'):
             render_nse(self.case,self.manifest,'cpu_mpi')
+
+    def delgado_case(self):
+        case = copy.deepcopy(self.case)
+        case["numerics"].pop("boundary_condition")
+        boundary = test_case_input.NseCaseInputTests.x_non_reflecting_boundary()
+        faces = boundary["faces"]
+        for side in ("min", "max"):
+            faces["x_" + side], faces["y_" + side] = faces["y_" + side], faces["x_" + side]
+        boundary["non_reflecting"] = {"formulation": "delgado_dejoan_2008"}
+        case["boundary"] = boundary
+        case["physics"]["fluctuating_hydrodynamics"]["boundary_models"] = {
+            "y_min": "thermal_reservoir", "y_max": "thermal_reservoir"}
+        return case
+
+    def test_delgado_boundary_options(self):
+        case = self.delgado_case()
+        options = case["boundary"]["non_reflecting"]
+        text = render_nse(case, self.manifest, "cpu_mpi")
+        self.assertIn('boundary_nrbc_formulation = "delgado_dejoan_2008"', text)
+        self.assertIn("boundary_nrbc_delta_r = 0.4", text)
+        options["delta_r"] = 0.125
+        self.assertIn("boundary_nrbc_delta_r = 0.125\n", render_nse(case, self.manifest, "cpu_mpi"))
+        for value in (False, None, 0, -0.1, float("nan"), float("inf"), 10**400):
+            options["delta_r"] = value
+            with self.subTest(delta_r=value), self.assertRaisesRegex(CaseInputError, "delta_r"):
+                render_nse(case, self.manifest, "cpu_mpi")
+        del options["delta_r"]
+        for key in ("length_scale", "relaxation_strength"):
+            options[key] = 0.5
+            with self.subTest(key=key), self.assertRaisesRegex(CaseInputError, key):
+                render_nse(case, self.manifest, "cpu_mpi")
+            del options[key]
+        options.clear()
+        self.assertNotIn("boundary_nrbc_", render_nse(case, self.manifest, "cpu_mpi"))
+        options["delta_r"] = 0.4
+        with self.assertRaisesRegex(CaseInputError, "delta_r"):
+            render_nse(case, self.manifest, "cpu_mpi")
+
+    def test_delgado_requires_reservoir_even_without_noise(self):
+        for noise in (False, True):
+            for face in ("y_min", "y_max"):
+                case = self.delgado_case()
+                config = case["physics"]["fluctuating_hydrodynamics"]
+                config["noise_enabled"] = noise
+                del config["boundary_models"][face]
+                for mode in (None, "no_external_noise"):
+                    if mode:
+                        config["boundary_models"][face] = mode
+                    with self.subTest(noise=noise, face=face, mode=mode), self.assertRaisesRegex(
+                            CaseInputError, face + ".*thermal_reservoir"):
+                        render_nse(case, self.manifest, "cpu_mpi")
+                config["enabled"] = False
+                self.assertIn("fh_enabled = .false.", render_nse(case, self.manifest, "cpu_mpi"))
+
+    def test_delgado_requires_open_y_viscous_single_component(self):
+        for face in ("y_min", "y_max"):
+            case = self.delgado_case()
+            del case["boundary"]["faces"][face]["reference_state"]
+            with self.subTest(face=face), self.assertRaisesRegex(CaseInputError, face + ".reference_state"):
+                render_nse(case, self.manifest, "cpu_mpi")
+        for face in ("x_min", "x_max", "y_min", "y_max", "z_min", "z_max"):
+            case = self.delgado_case()
+            case["boundary"]["faces"][face] = {"type": "reflective"}
+            with self.subTest(face=face), self.assertRaisesRegex(CaseInputError, face):
+                render_nse(case, self.manifest, "cpu_mpi")
+        case = self.delgado_case()
+        del case["physics"]["fluctuating_hydrodynamics"]
+        for section, key, value, error in (
+                (case["physics"]["nse"], "nv", 6, "single-component"),
+                (case["physics"]["nse"], "reynolds_number", 0.0, "positive"),
+                (case["numerics"], "viscous_scheme", "none", "viscous"),
+                (case["physics"]["nse"], "boundary_nrbc_delta_r", 0.1, "boundary.non_reflecting"),
+                (case["physics"]["nse"], "boundary_length_scale", -1, "boundary_length_scale")):
+            original = section.copy()
+            section[key] = value
+            with self.subTest(key=key), self.assertRaisesRegex(CaseInputError, error):
+                render_nse(case, self.manifest, "cpu_mpi")
+            section.clear()
+            section.update(original)
+        with self.assertRaisesRegex(CaseInputError, "single-component NSE"):
+            render_gpe(case, {}, "cpu_mpi")
+        with self.assertRaisesRegex(CaseInputError, "single-component NSE"):
+            render_nse_multicomponent(case, "cpu_serial_reactive_boundaries")
 
     def test_standard_controls_are_preserved(self):
         from case_support.profile_selection import select_case_profile

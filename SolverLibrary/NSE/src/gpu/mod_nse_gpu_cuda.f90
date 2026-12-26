@@ -4,11 +4,12 @@ module mod_nse_gpu
   use, intrinsic :: iso_fortran_env, only : error_unit
   use mod_precision, only : dp
   use mod_grid_axis, only: pack_axis_geometry
-  use mod_grid_fvm, only: axis_x,axis_y,axis_z
+  use mod_grid_fvm, only: axis_x,axis_y,axis_z,jet_sponge_weights
   use module_mpi, only : nprocs, mp_stop
   use mod_common_config, only : simulation_config
   use mod_model_config, only : nse_config, nse_boundary_face_count, validate_nse_transport
   use mod_nse_boundary, only : validate_boundary_scheme
+  use mod_nse_nrbc, only : nrbc_y_coefficients
   use mod_nse_fluctuating, only : validate_fh
   use mod_nse_forcing_common, only : forcing_is_enabled, &
     validate_forcing_parameters
@@ -55,6 +56,17 @@ module mod_nse_gpu
   public :: validate_nse_gpu_configuration
 
   interface
+    integer(c_int) function c_configure_nrbc_y(handle, rates, distances) &
+        bind(C, name="nse_cuda_configure_nrbc_y")
+      import :: c_int, c_ptr, c_double
+      type(c_ptr), value :: handle
+      real(c_double), intent(in) :: rates(2), distances(2)
+    end function c_configure_nrbc_y
+    integer(c_int) function c_configure_jet_sponge(handle,weights) bind(C,name="nse_cuda_configure_jet_sponge")
+      import :: c_int,c_ptr,c_double
+      type(c_ptr), value :: handle
+      real(c_double), intent(in) :: weights(2,*)
+    end function
     integer(c_int) function c_configure_transport(handle, variable, tref, s) &
         bind(C,name="nse_cuda_configure_transport")
       import :: c_int,c_ptr,c_double
@@ -310,7 +322,7 @@ contains
         error stop "CUDA central6 viscosity requires prandtl > 0"
       end if
     end if
-    if(trim(nse%viscous_scheme)=='fv2'.and.sim%grid_mapping/='sinh') &
+    if(trim(nse%viscous_scheme)=='fv2'.and.sim%grid_mapping/='sinh'.and.sim%grid_mapping/='atanh') &
       error stop 'CUDA fv2 requires stretched geometry'
     call validate_boundary_scheme(sim, nse)
     call validate_nse_transport(nse)
@@ -350,7 +362,9 @@ contains
     integer(c_int) :: boundary_type(nse_boundary_face_count)
     real(c_double) :: boundary_reference(5,nse_boundary_face_count)
     integer :: cuda_ny, cuda_nz, cuda_device
-    integer :: cuda_global_y_start, cuda_global_z_start, face
+    integer :: cuda_global_y_start, cuda_global_z_start, face, row
+    real(dp) :: rates(2), distances(2)
+    real(dp), allocatable :: sponge(:,:)
     real(dp), allocatable :: centers(:),widths(:),coefficients(:,:,:)
 
     call validate_nse_gpu_configuration(sim, nse)
@@ -448,6 +462,21 @@ contains
       nse%forcing_denominator_floor, nse%forcing_max_coefficient, &
       nse%hybrid_sensor_onset, nse%hybrid_sensor_full)
     call require_success(status, "initialize NSE CUDA context")
+    if (nse%boundary_nrbc_formulation == 'delgado_dejoan_2008') then
+      call nrbc_y_coefficients(sim, nse, rates, distances)
+      status = c_configure_nrbc_y(context%handle, rates, distances)
+      call require_success(status, "configure Delgado-Dejoan non-reflecting y boundaries")
+    end if
+    if (sim%initial_condition=='temporal_planar_jet') then
+      allocate(sponge(2,cuda_ny))
+      do row=1,cuda_ny
+        sponge(:,row)=jet_sponge_weights(sim,nse%jet_sponge_width,nse%jet_sponge_strength,cuda_global_y_start+row)
+      end do
+      if (any(sponge>0.0_dp)) then
+        status=c_configure_jet_sponge(context%handle,sponge)
+        call require_success(status,"configure temporal jet sponge")
+      end if
+    end if
     status=c_configure_transport(context%handle,merge(1_c_int,0_c_int,nse%viscosity_model=='sutherland'), &
       nse%viscosity_temperature_ref,nse%sutherland_ratio)
     call require_success(status,"configure NSE viscosity and heat conduction")
@@ -461,7 +490,7 @@ contains
         int(nse%fh_seed,c_int),int(sim%step,c_int),int(nse%fh_boundary_model,c_int))
       call require_success(status,"configure resident Landau-Lifshitz extension")
     end if
-    if(sim%grid_mapping=='sinh') then
+    if(sim%grid_mapping=='sinh'.or.sim%grid_mapping=='atanh') then
       call pack_axis_geometry(axis_x,0,sim%nx,centers,widths,coefficients)
       status=c_upload_axis(context%handle,0_c_int,int(sim%nx,c_int),centers,widths,coefficients,sim%x_max-sim%x_min)
       call require_success(status,'upload resident x geometry')

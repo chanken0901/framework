@@ -1,10 +1,9 @@
 # NSE境界条件仕様
 
-更新日: 2026-10-15  
 状態: CPU/MPI/OpenMP、単一GPU CUDA、MPI＋CUDA版で実装済み
 
-Landau–Lifshitz揺らぎ有効時も、周期／無反射を6面ごとに指定できる。
-無反射面は外部雑音なし／粘性・熱伝導の熱浴を別途選択する。
+無反射境界には、各面の特性緩和と、y両端の音響波を扱うDelgado-Buscalioni・Dejoan方式がある。
+後者をLandau–Lifshitz揺らぎと併用するときは、y両端に粘性・熱伝導の熱浴を指定する。
 静止外部流体はreference_stateの速度をゼロにする。
 揺らぎ有効時の鏡像・Dirichletは未対応。音響散逸まで含む熱平衡も保証しない。
 詳しくは[揺らぎの境界仕様](../physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照。
@@ -98,9 +97,10 @@ boundary:
 
 | キー | 既定値・制約 | 意味 |
 |---|---|---|
-| `formulation` | `characteristic_relaxation`固定 | 特性波・緩和型遠方境界 |
-| `relaxation_strength` | `0.1`、0以上 | 基準状態へ戻す無次元強度 |
-| `length_scale` | `auto`または正値 | 緩和率に使う代表長さ |
+| `formulation` | `characteristic_relaxation`（case.yamlの省略時）または `delgado_dejoan_2008` | 全無反射面に共通の方式 |
+| `relaxation_strength` | `0.1`、0以上 | 特性緩和型だけで使う無次元強度 |
+| `length_scale` | `auto`または正値 | 特性緩和型だけで使う代表長さ |
+| `delta_r` | `0.4`、正の有限値 | `delgado_dejoan_2008`だけで使う緩和長さと格子幅の比 |
 
 `length_scale: auto`は対象面の法線方向領域長を使う。基準音速を`c_ref`、代表長さを
 `L_ref`、緩和強度を`sigma`として、緩和率の基準を
@@ -111,6 +111,10 @@ kappa = sigma*c_ref/L_ref
 
 とする。`relaxation_strength: 0`は基準状態への緩和を無効にするが、特性波の
 流入・流出判定は有効なままとする。
+
+`delgado_dejoan_2008` は[平面噴流の設定例](../../../../ScriptLibrary/RunEnvironment/docs/CASE_CONFIGURATION.md#平面噴流の無反射境界)のように
+x,zを周期、y両端を `non_reflecting` とする。単成分NSE、`ny >= 2`、正のRe、粘性（`central6` または `fv2`）が必要。
+揺らぎ拡張を使う場合は `central6` と両端の `thermal_reservoir` が必要で、熱雑音を止める比較でも維持する。
 
 ### 2.4 鏡像境界の設定例
 
@@ -151,7 +155,7 @@ numerics:
 
 ## 4. 無反射境界の数値仕様
 
-### 4.1 特性波の判定
+### 4.1 特性緩和型の特性波の判定
 
 各面で領域外向き単位法線`n`を使い、境界内側セルのプリミティブ状態から
 
@@ -172,8 +176,9 @@ lambda = [u_n-c, u_n, u_n, u_n, u_n+c]
 ### 4.2 ghostセル
 
 - KEEP6、WENO5-Z/Roe、ハイブリッドおよびcentral6粘性項に必要な3層を埋める。
-- 無反射面では境界法線方向へ特性関係を外挿し、各ghost層の保存変数を構築する。
-- 粘性流束は同じ特性ghost状態を使用する。壁面や規定温度条件を別に重ねない。
+- `characteristic_relaxation` では境界法線方向へ特性関係を外挿し、各ghost層の保存変数を構築する。
+- `delgado_dejoan_2008` では差分用に最外セルをy方向へ定数外挿し、4.4節の音響条件を物理セルで課す。
+- 通常の粘性流束は同じghost状態を使う。揺らぎ拡張の熱浴は別途、外部基準状態と結合する。
 - `small_rho`と`small_p`は固有量評価の判定閾値に使用し、不正な保存状態を黙って
   正値へ置換しない。CPU版は面名を出して停止し、CUDA版は非有限状態として後段の
   backend検査へ伝播する。
@@ -191,6 +196,34 @@ lambda = [u_n-c, u_n, u_n, u_n, u_n+c]
 後段の方向は、前段で完成した横方向ghostを入力として使用する。OpenMP、MPI分割数、
 CPU/CUDAによってこの順序を変えてはならない。一様な基準状態は、周期面・無反射面が
 交わる辺と角を含め機械精度で保存する。
+
+### 4.4 y両端の音響無反射境界
+
+[R. Delgado-Buscalioni & A. Dejoan, Phys. Rev. E 78, 046708 (2008)](https://doi.org/10.1103/PhysRevE.78.046708)
+の式(24)～(28)と付録Bを、全エネルギーを解く3次元セル中心格子に適用する。
+各RK段で最外セルと一つ内側のセル（添字 i）を使う。外向き法線速度は下端で `u_n = −v`、上端で `u_n = v`。
+添字 e は面の基準状態、d は両セルの中心間距離とする。局所一次元非粘性近似（LODI）で
+外向き波は片側差分から求め、内向き波だけを緩和する。
+
+```text
+c = sqrt(γ p_e / ρ_e)             Z = ρ_e c
+L_out = (u_n + c) [(p − p_i) + Z (u_n − u_n,i)] / d
+L_in  = (K/2) [(p − p_e) − Z (u_n − u_n,e)]
+∂t p   = −(L_out + L_in)/2
+∂t u_n = −(L_out − L_in)/(2Z)
+```
+
+最後の2式でy方向の決定論的な右辺の音響成分だけを置き換える。揺らぎ拡張では対流と応力・熱流束を
+合わせて処理する。通常粘性では対流だけを対象とし、粘性項はそのまま加える。圧力変化率の補正を `Δ(∂t p)` として
+密度変化率を `Δ(∂t p)/c²` だけ補正し、法線速度の補正と合わせて運動量・全エネルギーの右辺に戻す。
+内部の熱モード（`∂t p − c² ∂t ρ`）、接線速度2成分、x,z方向の流束を保つ。
+法線方向で音速以上（`|u_n| >= c`）のセルは適用外で、音響補正を行わない。
+
+体積粘性ゼロで `ν_L = 4 μ(p_e/ρ_e)/(3 ρ_e)` とし、式(35)の `K = ν_L/(δ_R h_y)²` を各端で評価する。
+`h_y` は最外セルの幅（不等間隔KEEP6では積分重みのy方向metric）。式(33)の理論推定は
+`δ_R = 1/√2`、既定の `0.4` は原論文の等温スタッガード格子での数値較正値である。
+入射波の減衰率は `K/2` なので、両端のKの大きい方を `K_max` とし、可変刻みでは移流・拡散制約に加えて
+`dt ≤ 2 CFL / K_max` を課す。固定刻みがこの上限を超えると停止する。
 
 ## 5. 鏡像境界の数値仕様
 
@@ -282,6 +315,10 @@ R = norm(p_reflected) / norm(p_incident)
 を記録する。受入れ閾値は格子数、時間刻み、対流方式とともにテストへ明記し、単なる
 ゼロ勾配境界より反射が小さいことを最低条件とする。
 
+4.4節は `tests/test_nrbc.f90` で両端の入出射波、緩和率、熱・せん断モードの保持と不正設定の拒否を検査する。
+[平面噴流の試験手順](../physics/NSE_TEMPORAL_PLANAR_JET.md#6-開発時の試験)では、法線入射パルスの反射振幅と
+熱平衡時の音響分散を別々に測る。
+
 ## 9. 実装対象ファイル
 
 実装箇所は次のとおりである。
@@ -289,6 +326,7 @@ R = norm(p_reflected) / norm(p_incident)
 - `src/common/mod_model_config.f90`: 6面種別、基準状態、無反射パラメータ
 - `src/io/mod_input_reader.f90`: namelist入力と旧単一指定の展開
 - `src/boundary/mod_boundary_runtime.f90`: 面別dispatcher、周期、無反射特性、鏡像演算子
+- `src/boundary/mod_nse_nrbc.f90` でy両端の音響補正、緩和率、時間刻み上限を計算する。
 - `src/gpu/nse_cuda_bridge.cu`: GPU常駐の面別周期／無反射／鏡像境界カーネル
 - `src/gpu/mod_nse_gpu_cuda.f90`: 面設定と基準状態をCUDA contextへ渡すFortran API
 - `src/gpu/mod_nse_gpu_mpi.f90`: MPI＋CUDAの内部隣接通信と物理端の切分け

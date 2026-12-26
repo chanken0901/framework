@@ -43,6 +43,15 @@ physics:
 
 flow:
   type: taylor_green
+  # Nagata et al. (2018), h=1, uJ=1. Use environment.temporal_planar_jet.yaml
+  # to set up the matching transport, ambient state, mapped grid and boundaries.
+  temporal_planar_jet:
+    theta: 0.03            # initial shear thickness / h
+    rms: 0.02              # initial velocity perturbation per component / uJ
+    length: 0.2            # perturbation correlation length / h
+    seed: 24680            # independent of the thermal-noise seed
+    sponge_width: 0.0      # off for delgado_dejoan_2008; width at each y end in h
+    sponge_strength: 0.0
   taylor_green:
     amplitude: 1.0
     mode_x: 1
@@ -166,7 +175,7 @@ forcing:
     report_interval: 100
 
 grid:
-  # Optional orthogonal nonuniform production: TGV/uniform_flow, KEEP2/KEEP6/WENO5Z_ROE/HYBRID.
+  # Optional orthogonal nonuniform production: TGV/uniform_flow/temporal_planar_jet.
   # HYBRID smooth=KEEP2 or KEEP6, shock=WENO5Z_ROE. KEEP6 paths use mapped integration weights.
   # Viscosity FV2/NONE; CENTRAL6 for KEEP6 or KEEP6 hybrid (six ghosts set automatically).
   # Output slf supports restart with grid metadata; vtr remains a visualization option.
@@ -174,7 +183,7 @@ grid:
   # Select open-face FH models in config/fluctuating_hydrodynamics.yaml.
   # Omit mapping for the existing uniform calculation.
   # mapping:
-  #   type: sinh
+  #   type: sinh  # temporal_planar_jet uses atanh with [0,4,0]
   #   strength: [0.0, 2.0, 2.0]  # x,y,z; positive values refine the domain center
   nx: 64
   ny: 64
@@ -207,6 +216,8 @@ boundary:
     z_max:
       type: periodic
   reference_states: {}
+  # For a viscous jet with periodic x,z and open y, replace this entire block
+  # with non_reflecting: {formulation: delgado_dejoan_2008, delta_r: 0.4}.
   non_reflecting:
     formulation: characteristic_relaxation
     relaxation_strength: 0.1

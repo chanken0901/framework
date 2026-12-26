@@ -10,6 +10,7 @@ module mod_nse_fluctuating
   implicit none
   private
   public :: validate_fh, add_fh_transport, add_fh_noise, fh_sample,fh_spacing
+  public :: fh_normal_transport
   real(dp), allocatable, save :: flux(:,:,:,:,:)
 contains
   pure function fh_spacing(i,j,k,sim,nse) result(h)
@@ -126,6 +127,17 @@ contains
     real(dp), intent(inout) :: rhs(1-sim%nghost:,js-sim%nghost:,ks-sim%nghost:,:)
     call add_flux(q,rhs,sim,nse,js,je,ks,ke,.false.,1.0_dp)
   end subroutine
+
+  ! Read only between add_fh_transport and the next flux evaluation.
+  ! The y acoustic boundary excludes the x,z divergence from its projection.
+  function fh_normal_transport(i,j,k,sim,nse) result(rate)
+    integer, intent(in) :: i,j,k
+    type(simulation_config), intent(in) :: sim
+    type(nse_config), intent(in) :: nse
+    real(dp) :: h(3),rate(4)
+    h=fh_spacing(i,j,k,sim,nse)
+    rate=(flux(i,j,k,:,2)-flux(i,j-1,k,:,2))/h(2)
+  end function
 
   subroutine add_fh_noise(q,rhs,dt,sim,nse,js,je,ks,ke)
     type(simulation_config), intent(in) :: sim

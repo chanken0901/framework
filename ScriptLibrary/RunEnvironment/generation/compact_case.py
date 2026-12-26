@@ -18,13 +18,14 @@ def compact_case_text(text: str, case: dict[str, Any]) -> str:
         return text
     flow = case.get("flow", {})
     selected = str(flow.get("type", "")).strip().lower().replace("-", "_")
-    branches = {"tgv", "taylor_green", "hit", "imported_turbulence", "planar_shock", "shock_tube"}
+    branches = {"tgv", "taylor_green", "hit", "imported_turbulence", "planar_shock", "shock_tube", "temporal_planar_jet"}
     active = {
         "tgv": {"tgv", "taylor_green"},
         "taylor_green": {"tgv", "taylor_green"},
         "hit": {"hit"},
         "homogeneous_isotropic_turbulence": {"hit"},
         "uniform_flow": set(),
+        "temporal_planar_jet": {"temporal_planar_jet"},
     }
     for name in ("imported_turbulence", "turbulence_import", "turbulence_embed", "turbulence_tile"):
         active[name] = {"imported_turbulence"}

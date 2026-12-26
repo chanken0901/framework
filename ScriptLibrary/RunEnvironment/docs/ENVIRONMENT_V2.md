@@ -143,7 +143,7 @@ python .\tools\run_case.py --run
 
 ### NSEで揺らぎを使う場合
 
-設計書では `models.nse.simulation.fluctuating_hydrodynamics: true` にします。生成時に `config/fluctuating_hydrodynamics.yaml` の `config.reference` に、基準密度 `density` 1.225 kg/m³、基準長さ `length` 1.0e-5 m、比気体定数 `gas_constant` 287.05 J/(kg·K) が入ります。対象に合わせて変更します。通常のNSEでは不要です。入力生成時に無次元の強度を自動計算します。[揺らぎの仕様](../../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照してください。
+設計書では `models.nse.simulation.fluctuating_hydrodynamics: true` にします。平面噴流では `reference: temporal_planar_jet` で基準量を自動換算します。それ以外は生成時に `config/fluctuating_hydrodynamics.yaml` の `config.reference` に、基準密度 `density` 1.225 kg/m³、基準長さ `length` 1.0e-5 m、比気体定数 `gas_constant` 287.05 J/(kg·K) が入ります。対象に合わせて変更します。通常のNSEでは不要です。入力生成時に無次元の強度を自動計算します。[揺らぎの仕様](../../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照してください。
 
 ## NSEの計算種類と制約
 
@@ -151,17 +151,32 @@ python .\tools\run_case.py --run
 
 | simulationの項目 | 選択肢・省略時の動作 |
 |---|---|
-| `scenario`（必須） | `taylor_green`, `hit`, `uniform_flow`, `uniform_rest`（一様静止流体）, `imported_turbulence`, `shock_turbulence_interaction`, `shock_tube_turbulence_interaction` |
-| `grid` | `uniform`（既定）, `sinh` |
+| `scenario`（必須） | `taylor_green`, `hit`, `uniform_flow`, `uniform_rest`（一様静止流体）, `temporal_planar_jet`（時間発展型平面噴流）, `imported_turbulence`, `shock_turbulence_interaction`, `shock_tube_turbulence_interaction` |
+| `grid` | `uniform`（通常の既定）, `sinh`, `atanh`（平面噴流では必須） |
 | `hit_spectrum`（`scenario: hit` のみ） | 初期エネルギースペクトルは `johnsen`（既定）または `pope`。生成後は `flow.hit.spectrum.type` で切り替えられる。 |
+| `nrbc_formulation`（`scenario: temporal_planar_jet` のみ） | y 両端の無反射境界は `delgado_dejoan_2008`（新規生成の既定）または `characteristic_relaxation`。 |
 | `viscosity` | `inviscid`, `constant`, `sutherland`（既定） |
 | `convection` | `keep2`, `keep6`, `weno5z_roe`, `hybrid_keep6_weno5z`。省略時は衝撃波系でhybrid、それ以外でkeep6 |
 | `forcing` | `none`（既定）, `petersen_livescu`, `watanabe2021` |
 | `fluctuating_hydrodynamics` | `false`（既定）, `true` |
+| `noise_enabled`（揺らぎ拡張有効時のみ） | `true`（省略時）、`false`（輸送項を保ち確率項を止める） |
+
+平面噴流は[設計書の例](../environment.temporal_planar_jet.yaml)を使う。
+`grid: atanh`、`viscosity: sutherland`、`forcing: none` を指定する。
+比較する2例とも `fluctuating_hydrodynamics: true` とし、`noise_enabled` を
+`false` と `true` に切り替えて別々に生成する。[初期条件と検証方法](../../../SolverLibrary/NSE/docs/physics/NSE_TEMPORAL_PLANAR_JET.md)も参照。
+
+| `nrbc_formulation` | `case.yaml` の `boundary.non_reflecting` の係数 | 両端のスポンジ層（幅・強さ） | 揺らぎ拡張の y 両端 |
+|---|---|---|---|
+| `delgado_dejoan_2008` | `delta_r: 0.4` | 無効（0・0） | `thermal_reservoir` |
+| `characteristic_relaxation` | `relaxation_strength: 0.1`、`length_scale: auto` | 有効（8・0.2） | `no_external_noise` |
+
+上の表は新規生成時の設定。既存ケースに `--update` を使うと境界条件と拡張設定が保持される。
+既存ケースの方式変更は[平面噴流の無反射境界](CASE_CONFIGURATION.md#平面噴流の無反射境界)を参照。
 
 衝撃波系はWENOまたはhybridを選ぶ。sinh格子はTGV・一様流に限定する。
 外力は一様・周期条件に限定する。Watanabe外力は本生成方式ではKEEP6系と粘性を
-必要とし、揺らぎと併用できない。揺らぎは`sutherland`または`constant`を選び、TGV・HIT・
+必要とし、揺らぎと併用できない。揺らぎは`sutherland`または`constant`を選び、平面噴流（sutherlandのみ）・TGV・HIT・
 一様流に使用できる。`sutherland`では局所温度から粘性係数・熱伝導係数を計算し、決定論的な輸送と熱雑音の振幅に使う。粘性離散化はKEEP6系でCENTRAL6、それ以外はFV2を初期値とする。
 揺らぎでは対応するCENTRAL6指定を使用する。詳細な実行条件は入力生成時にも検証する。
 

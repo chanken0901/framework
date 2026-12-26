@@ -92,7 +92,8 @@ contains
     cfg%restart_file = restart_file
     cfg%nx = nx; cfg%ny = ny; cfg%nz = nz
     cfg%nghost = nghost
-    if(grid_mapping/='uniform'.and.grid_mapping/='sinh') error stop 'Unknown grid_mapping'
+    if(grid_mapping/='uniform'.and.grid_mapping/='sinh'.and.grid_mapping/='atanh') &
+      error stop 'Unknown grid_mapping'
     if(.not.all(ieee_is_finite(grid_stretch))) error stop 'Nonfinite grid_stretch'
     if(any(grid_stretch<0).or.any(grid_stretch>20)) error stop 'grid_stretch must be in [0,20]'
     if(grid_mapping=='uniform'.and.any(grid_stretch/=0)) error stop 'uniform requires zero grid_stretch'
@@ -162,6 +163,8 @@ contains
     real(dp) :: viscosity_temperature_ref, sutherland_ratio
     real(dp) :: gamma, cfl, small_rho, small_p, rho0, mach, reynolds, prandtl
     real(dp) :: uniform_state(5)
+    real(dp) :: jet_theta, jet_rms, jet_length, jet_sponge_width, jet_sponge_strength
+    integer :: jet_seed
     real(dp) :: hit_turbulent_mach, hit_turbulent_reynolds
     real(dp) :: hit_rms_velocity, hit_peak_wavenumber
     real(dp) :: hit_integral_length, hit_kolmogorov_length
@@ -220,6 +223,8 @@ contains
     real(dp) :: boundary_z_max_reference_rho, boundary_z_max_reference_u
     real(dp) :: boundary_z_max_reference_v, boundary_z_max_reference_w
     real(dp) :: boundary_z_max_reference_p
+    character(len=32) :: boundary_nrbc_formulation
+    real(dp) :: boundary_nrbc_delta_r
     real(dp) :: boundary_relaxation_strength, boundary_length_scale
     integer :: hit_seed, hit_isotropy_max_iterations
     integer :: imported_turbulence_blend_cells
@@ -239,6 +244,7 @@ contains
     integer :: u, ios
     logical :: exists, any_boundary_face, all_boundary_faces
     namelist /nse/ uniform_state, fh_enabled, fh_boltzmann_number, fh_seed, fh_boundary_model, &
+      jet_theta, jet_rms, jet_length, jet_seed, jet_sponge_width, jet_sponge_strength, &
       nv, nghost, gamma, cfl, small_rho, small_p, rho0, mach, &
       reynolds, prandtl, viscosity_model, viscosity_temperature_ref, sutherland_ratio, &
       convective_scheme, hybrid_smooth_scheme, &
@@ -261,6 +267,7 @@ contains
       boundary_z_min_reference_p, boundary_z_max_reference_rho, &
       boundary_z_max_reference_u, boundary_z_max_reference_v, &
       boundary_z_max_reference_w, boundary_z_max_reference_p, &
+      boundary_nrbc_formulation, boundary_nrbc_delta_r, &
       boundary_relaxation_strength, boundary_length_scale, &
       time_integrator, hit_spectrum, hit_seed, &
       hit_turbulent_mach, hit_turbulent_reynolds, hit_rms_velocity, &
@@ -309,6 +316,9 @@ contains
     sutherland_ratio=cfg%sutherland_ratio
     rho0 = cfg%rho0; mach = cfg%mach; reynolds = cfg%reynolds; prandtl = cfg%prandtl
     uniform_state = cfg%uniform_state
+    jet_theta = cfg%jet_theta; jet_rms = cfg%jet_rms; jet_length = cfg%jet_length
+    jet_seed = cfg%jet_seed; jet_sponge_width = cfg%jet_sponge_width
+    jet_sponge_strength = cfg%jet_sponge_strength
     fh_enabled = cfg%fh_enabled
     fh_boltzmann_number = cfg%fh_boltzmann_number
     fh_seed = cfg%fh_seed
@@ -357,6 +367,8 @@ contains
     boundary_z_max_reference_v = cfg%boundary_reference_velocity(2,6)
     boundary_z_max_reference_w = cfg%boundary_reference_velocity(3,6)
     boundary_z_max_reference_p = cfg%boundary_reference_p(6)
+    boundary_nrbc_formulation = cfg%boundary_nrbc_formulation
+    boundary_nrbc_delta_r = cfg%boundary_nrbc_delta_r
     boundary_relaxation_strength = cfg%boundary_relaxation_strength
     boundary_length_scale = cfg%boundary_length_scale
     time_integrator = cfg%time_integrator
@@ -462,6 +474,9 @@ contains
     cfg%sutherland_ratio=sutherland_ratio
     cfg%rho0 = rho0; cfg%mach = mach; cfg%reynolds = reynolds; cfg%prandtl = prandtl
     cfg%uniform_state = uniform_state
+    cfg%jet_theta = jet_theta; cfg%jet_rms = jet_rms; cfg%jet_length = jet_length
+    cfg%jet_seed = jet_seed; cfg%jet_sponge_width = jet_sponge_width
+    cfg%jet_sponge_strength = jet_sponge_strength
     cfg%fh_enabled = fh_enabled
     call validate_nse_transport(cfg)
     cfg%fh_boltzmann_number = fh_boltzmann_number
@@ -527,6 +542,8 @@ contains
       boundary_x_max_reference_p, boundary_y_min_reference_p, &
       boundary_y_max_reference_p, boundary_z_min_reference_p, &
       boundary_z_max_reference_p]
+    cfg%boundary_nrbc_formulation = trim(adjustl(boundary_nrbc_formulation))
+    cfg%boundary_nrbc_delta_r = boundary_nrbc_delta_r
     cfg%boundary_relaxation_strength = boundary_relaxation_strength
     cfg%boundary_length_scale = boundary_length_scale
     cfg%time_integrator = time_integrator
@@ -631,9 +648,33 @@ contains
         if (nse%uniform_state(1)<=nse%small_rho.or.nse%uniform_state(5)<=nse%small_p) &
           error stop 'uniform_state requires explicit density and pressure above solver floors'
       end if
+      if (sim%initial_condition=='temporal_planar_jet') call validate_temporal_jet(sim, nse)
       call validate_mapped_run(sim, nse)
     end if
   end subroutine read_all_inputs
+
+  subroutine validate_temporal_jet(sim,nse)
+    type(simulation_config), intent(in) :: sim
+    type(nse_config), intent(in) :: nse
+    real(dp) :: half_domain
+    half_domain = 0.5_dp*(sim%y_max-sim%y_min)
+    if (.not.all(ieee_is_finite([nse%mach,nse%gamma,nse%rho0,nse%jet_theta,nse%jet_length,nse%jet_rms, &
+        nse%jet_sponge_width,nse%jet_sponge_strength,half_domain]))) error stop 'Nonfinite temporal jet data'
+    if (nse%mach<=0.or.nse%gamma<=1.or.nse%rho0/=1.or.nse%jet_theta<=0.or. &
+        nse%jet_length<=0.or.nse%jet_rms<0.or.nse%jet_seed<0) error stop 'Invalid temporal jet parameters'
+    if (half_domain<=0.5_dp.or.nse%jet_sponge_width<0.or.nse%jet_sponge_width>=half_domain-0.5_dp.or. &
+        nse%jet_sponge_strength<0.or.nse%jet_sponge_strength>1) error stop 'Invalid temporal jet sponge'
+    if (any(nse%boundary_face_type([1,2,5,6])/='periodic').or. &
+        any(nse%boundary_face_type(3:4)/='non_reflecting')) &
+      error stop 'Temporal jet requires periodic x,z and non_reflecting y'
+    if (sim%grid_mapping/='atanh'.or.any(sim%grid_stretch([1,3])/=0).or.sim%grid_stretch(2)<=0) &
+      error stop 'Temporal jet requires atanh stretching in y only'
+    if (sim%rank==0) then
+      write(*,'(A,3ES16.8,I12)') 'Temporal jet theta, rms, length, seed = ', &
+        nse%jet_theta,nse%jet_rms,nse%jet_length,nse%jet_seed
+      write(*,'(A,2ES16.8)') 'Temporal jet sponge width, strength = ',nse%jet_sponge_width,nse%jet_sponge_strength
+    end if
+  end subroutine validate_temporal_jet
 
   subroutine validate_mapped_run(sim, nse)
     type(simulation_config), intent(inout) :: sim
@@ -645,8 +686,8 @@ contains
     if(trim(nse%convective_scheme)=='hybrid') &
       sim%mapped_keep6=trim(nse%hybrid_smooth_scheme)=='keep6'
     if (nse%nv/=5) error stop 'Nonuniform production supports single-component NSE only'
-    if (trim(sim%initial_condition)/='taylor_green'.and.trim(sim%initial_condition)/='uniform_flow') &
-      error stop 'Nonuniform production requires initial_condition=taylor_green or uniform_flow'
+    if (sim%initial_condition/='taylor_green'.and.sim%initial_condition/='uniform_flow'.and. &
+        sim%initial_condition/='temporal_planar_jet') error stop 'Unsupported nonuniform initial condition'
     if(len_trim(sim%restart_file)>0) then
       f=len_trim(sim%restart_file)
       if(f<4) error stop 'Nonuniform restart requires SLF with grid metadata'

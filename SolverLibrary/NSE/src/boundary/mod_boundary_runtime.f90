@@ -3,6 +3,7 @@ module mod_nse_boundary
   use mod_precision, only : dp
   use mod_grid_fvm, only : axis_x,axis_y,axis_z
   use mod_grid_axis, only : grid_axis
+  use mod_nse_nrbc, only : validate_nrbc
   use mod_common_config, only : simulation_config
   use mod_model_config, only : nse_config, nse_boundary_face_count, &
     nse_face_x_min, nse_face_x_max, nse_face_y_min, nse_face_y_max, &
@@ -207,6 +208,9 @@ contains
               call reflective_state(q(i,g,k,:), ghost_state, 2)
             else if (is_dirichlet(nse, nse_face_y_min)) then
               call reference_state(nse, nse_face_y_min, ghost_state)
+            else if (nse%boundary_nrbc_formulation=='delgado_dejoan_2008') then
+              ! The characteristic evolution is imposed in the boundary cell.
+              ghost_state = q(i,1,k,:)
             else
               call non_reflecting_state(q(i,1,k,:), ghost_state, sim, nse, &
                 nse_face_y_min, 2, -1.0_dp, g)
@@ -224,6 +228,8 @@ contains
               call reflective_state(q(i,sim%ny+1-g,k,:), ghost_state, 2)
             else if (is_dirichlet(nse, nse_face_y_max)) then
               call reference_state(nse, nse_face_y_max, ghost_state)
+            else if (nse%boundary_nrbc_formulation=='delgado_dejoan_2008') then
+              ghost_state = q(i,sim%ny,k,:)
             else
               call non_reflecting_state(q(i,sim%ny,k,:), ghost_state, sim, &
                 nse, nse_face_y_max, 2, 1.0_dp, g)
@@ -361,7 +367,7 @@ contains
       error stop 'invalid non-reflecting boundary normal axis'
     end select
     distance=real(ghost_layer,dp)*spacing
-    if(sim%grid_mapping=='sinh') then
+    if(sim%grid_mapping=='sinh'.or.sim%grid_mapping=='atanh') then
       select case(normal_axis)
       case(1);distance=boundary_ghost_distance(axis_x,outward_sign>0,ghost_layer)
       case(2);distance=boundary_ghost_distance(axis_y,outward_sign>0,ghost_layer)
@@ -662,6 +668,7 @@ contains
       error stop 'MPI halo exchange currently requires five conserved variables'
     end if
     if (nse%gamma <= 1.0_dp) error stop 'boundary treatment requires gamma > 1'
+    call validate_nrbc(sim,nse)
     if (.not. ieee_is_finite(nse%boundary_relaxation_strength) .or. &
         nse%boundary_relaxation_strength < 0.0_dp) then
       error stop 'boundary relaxation strength must be finite and non-negative'

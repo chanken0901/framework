@@ -94,7 +94,8 @@ contains
     real(dp), intent(inout) :: rhs(1-sim%nghost:,js-sim%nghost:,ks-sim%nghost:,:)
     real(dp) :: plus(5),minus(5),width(3)
     integer :: i,j,k,a,p(3),pm(3)
-    if(sim%grid_mapping/='sinh') error stop 'fv2 currently requires the stretched grid geometry'
+    if(sim%grid_mapping/='sinh'.and.sim%grid_mapping/='atanh') &
+      error stop 'fv2 currently requires the stretched grid geometry'
     if(.not.allocated(axis_x%center)) error stop 'fv2 geometry is not initialized'
     if(nse%nv/=5) error stop 'fv2 requires five conserved variables'
     !$OMP DO collapse(2) schedule(static)

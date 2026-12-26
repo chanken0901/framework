@@ -31,6 +31,10 @@ module mod_model_config
     logical :: fh_enabled = .false.
     real(dp) :: fh_boltzmann_number = 0.0_dp
     integer :: fh_seed = 13579
+    ! Temporal planar jet. Lengths normalized by h, velocities by u_J.
+    real(dp) :: jet_theta = 0.03_dp, jet_rms = 0.02_dp, jet_length = 0.2_dp
+    integer :: jet_seed = 24680
+    real(dp) :: jet_sponge_width = 8.0_dp, jet_sponge_strength = 0.2_dp
     ! Per face: 0 = no external stochastic/transport flux, 1 = thermal reservoir.
     integer :: fh_boundary_model(6) = 0
     integer :: nv = 5
@@ -61,6 +65,8 @@ module mod_model_config
     real(dp) :: boundary_reference_rho(nse_boundary_face_count) = -1.0_dp
     real(dp) :: boundary_reference_velocity(3,nse_boundary_face_count) = 0.0_dp
     real(dp) :: boundary_reference_p(nse_boundary_face_count) = -1.0_dp
+    character(len=32) :: boundary_nrbc_formulation = 'characteristic_relaxation'
+    real(dp) :: boundary_nrbc_delta_r = 0.4_dp
     real(dp) :: boundary_relaxation_strength = 0.1_dp
     real(dp) :: boundary_length_scale = -1.0_dp
     character(len=32) :: time_integrator = 'ssprk3'
@@ -275,7 +281,11 @@ contains
       write(u,'(A,ES16.8)') 'fh_boltzmann_number = ', cfg%fh_boltzmann_number
       write(u,'(A,I0)') 'fh_seed = ', cfg%fh_seed
       write(u,'(A,6I3)') 'fh_boundary_model (xmin,xmax,ymin,ymax,zmin,zmax) = ', cfg%fh_boundary_model
-      write(u,'(A)') 'FH: matched transport, SSPRK3 + Ito kick; open-boundary acoustic equilibrium not guaranteed'
+      if (cfg%fh_boltzmann_number>0) then
+        write(u,'(A)') 'FH: matched transport, SSPRK3 + Ito kick; open-boundary acoustic equilibrium not guaranteed'
+      else
+        write(u,'(A)') 'FH: matched transport, SSPRK3, thermal noise OFF (paired control)'
+      end if
       write(u,'(A)') 'FH: fixed or pre-step CFL dt; stochastic retries disabled'
       if (cfg%convective_scheme=='weno5z_roe' .or. cfg%convective_scheme=='hybrid') &
         write(u,'(A)') 'WARNING: numerical convection dissipation is not balanced by thermal noise'
@@ -307,10 +317,14 @@ contains
           cfg%boundary_reference_p(face)
       end if
     end do
-    write(u,'(A,ES16.8)') 'boundary_relaxation_strength = ', &
-      cfg%boundary_relaxation_strength
-    write(u,'(A,ES16.8)') 'boundary_length_scale = ', &
-      cfg%boundary_length_scale
+    if (any(cfg%boundary_face_type=='non_reflecting')) &
+      write(u,'(A,A)') 'boundary_nrbc_formulation = ', trim(cfg%boundary_nrbc_formulation)
+    if (cfg%boundary_nrbc_formulation=='delgado_dejoan_2008') then
+      write(u,'(A,ES16.8)') 'boundary_nrbc_delta_r = ', cfg%boundary_nrbc_delta_r
+    else
+      write(u,'(A,ES16.8)') 'boundary_relaxation_strength = ', cfg%boundary_relaxation_strength
+      write(u,'(A,ES16.8)') 'boundary_length_scale = ', cfg%boundary_length_scale
+    end if
     write(u,'(A,A)') 'time_integrator   = ', trim(cfg%time_integrator)
     write(u,'(A,A)') 'hit_spectrum      = ', trim(cfg%hit_spectrum)
     write(u,'(A,I10)') 'hit_seed          = ', cfg%hit_seed

@@ -20,6 +20,16 @@ module mod_nse_checkpoint
     real(dp) :: transport(2)=[1._dp,110.4_dp/273.15_dp]
   end type
 contains
+  integer function mapping_code(sim) result(code)
+    type(simulation_config), intent(in) :: sim
+    select case(sim%grid_mapping)
+    case('uniform');code=0
+    case('sinh');code=1
+    case('atanh');code=2
+    case default;error stop 'Unsupported checkpoint grid mapping'
+    end select
+  end function
+
   integer function visc_code(nse) result(code)
     type(nse_config), intent(in) :: nse
     select case(trim(nse%viscous_scheme))
@@ -39,7 +49,7 @@ contains
     type(piece_header) :: p
     integer :: u,ios
     if(sim%grid_mapping=='uniform') return
-    p%h=[1,step,sim%nx,sim%ny,sim%nz,js,je,ks,ke,merge(1,0,sim%mapped_keep6),visc_code(nse),1, &
+    p%h=[1,step,sim%nx,sim%ny,sim%nz,js,je,ks,ke,merge(1,0,sim%mapped_keep6),visc_code(nse),mapping_code(sim), &
       merge(1,0,nse%boundary_face_type([1,3,5])=='periodic')]
     p%r=[time,nse%gamma,nse%reynolds,nse%prandtl,nse%rho0,nse%mach, &
       sim%x_min,sim%x_max,sim%y_min,sim%y_max,sim%z_min,sim%z_max,sim%grid_stretch]
@@ -109,7 +119,7 @@ contains
     if(p%h(2)<0.or.minval(p%h(3:5))<1.or.p%h(6)<1.or.p%h(8)<1.or. &
        p%h(7)<p%h(6).or.p%h(9)<p%h(8).or.p%h(7)>p%h(4).or.p%h(9)>p%h(5)) &
       error stop 'Invalid NSE checkpoint extent'
-    if(p%h(10)<0.or.p%h(10)>1.or.p%h(11)<0.or.p%h(11)>2.or.p%h(12)/=1.or. &
+    if(p%h(10)<0.or.p%h(10)>1.or.p%h(11)<0.or.p%h(11)>2.or.p%h(12)<1.or.p%h(12)>2.or. &
        any(p%h(13:15)<0).or.any(p%h(13:15)>1)) error stop 'Invalid checkpoint discretization'
     if(.not.all(ieee_is_finite(p%r))) error stop 'Nonfinite checkpoint metadata'
     if(p%r(1)<0.or.p%r(2)<=1.or.p%r(3)<0.or.minval(p%r(4:5))<=0.or.p%r(6)<0.or. &
@@ -271,7 +281,7 @@ contains
     if(output_exists) error stop 'Restart requires a new output directory'
     call read_index(sim%restart_file,paths,p)
     if(nse%nv/=5) error stop 'SLF restart requires single-component NSE'
-    if((sim%grid_mapping=='uniform').neqv.(p(1)%h(12)==0)) error stop 'Restart grid mapping mismatch'
+    if(mapping_code(sim)/=p(1)%h(12)) error stop 'Restart grid mapping mismatch'
     if(p(1)%transport_model/=nse%viscosity_model.or. &
        any(p(1)%transport/=[nse%viscosity_temperature_ref,nse%sutherland_ratio])) &
       error stop 'Restart transport configuration mismatch'

@@ -445,6 +445,7 @@ set(
   ${NSE_MPI_SOURCE}
   ${NSE_OPENMP_RUNTIME_SOURCE}
   src/init/mod_init_taylor_green.f90
+  src/init/mod_init_temporal_planar_jet.f90
   src/init/mod_init_imported_turbulence.f90
   src/init/mod_init_shock_turbulence.f90
   src/init/mod_init_shock_tube_turbulence.f90
@@ -509,13 +510,17 @@ set(
 
 # Keep optional FH sources available even in previously configured build trees
 # whose NSE_CORE_SOURCES cache predates this extension.
-if("${NSE_CORE_SOURCES}" MATCHES "mod_nse_spatial_operator[.]f90|mod_nse_gpu_cuda[.]f90")
+if("${NSE_CORE_SOURCES}" MATCHES "mod_boundary_runtime[.]f90|mod_nse_spatial_operator[.]f90|mod_nse_gpu_cuda[.]f90")
+  list(APPEND NSE_CORE_SOURCES src/boundary/mod_nse_nrbc.f90)
   if(NOT "${NSE_CORE_SOURCES}" MATCHES "mod_fh_random[.]f90")
     list(APPEND NSE_CORE_SOURCES src/extensions/fluctuating/mod_fh_random.f90)
   endif()
   if(NOT "${NSE_CORE_SOURCES}" MATCHES "mod_nse_fluctuating[.]f90")
     list(APPEND NSE_CORE_SOURCES src/extensions/fluctuating/mod_nse_fluctuating.f90)
   endif()
+endif()
+if("${NSE_CORE_SOURCES}" MATCHES "mod_nse_initial_conditions[.]f90")
+  list(APPEND NSE_CORE_SOURCES src/init/mod_init_temporal_planar_jet.f90 src/extensions/fluctuating/mod_fh_random.f90)
 endif()
 list(APPEND NSE_CORE_SOURCES src/grid/mod_grid_axis.f90
   src/numerics/reconstruction/mod_reconstruction_nonuniform.f90)
@@ -1151,6 +1156,23 @@ if(BUILD_TESTING)
   add_test(NAME nse_grid_axis COMMAND $<TARGET_FILE:nse_test_grid_axis>)
   add_test(NAME nse_grid_axis_reject_duplicate COMMAND $<TARGET_FILE:nse_test_grid_axis> duplicate)
   set_tests_properties(nse_grid_axis_reject_duplicate PROPERTIES WILL_FAIL TRUE)
+  add_executable(nse_test_temporal_jet tests/test_temporal_planar_jet.f90)
+  target_link_libraries(nse_test_temporal_jet PRIVATE NSE::core)
+  set_target_properties(nse_test_temporal_jet PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+  nse_apply_fortran_options(nse_test_temporal_jet)
+  add_test(NAME nse_temporal_jet COMMAND $<TARGET_FILE:nse_test_temporal_jet>)
+
+  add_executable(nse_test_nrbc tests/test_nrbc.f90)
+  target_link_libraries(nse_test_nrbc PRIVATE NSE::core)
+  set_target_properties(nse_test_nrbc PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+  nse_apply_fortran_options(nse_test_nrbc)
+  add_test(NAME nse_nrbc COMMAND $<TARGET_FILE:nse_test_nrbc>)
+  set_tests_properties(nse_nrbc PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2")
+  foreach(invalid IN ITEMS delta_r reservoir topology viscosity formulation)
+    add_test(NAME nse_nrbc_reject_${invalid} COMMAND $<TARGET_FILE:nse_test_nrbc> ${invalid})
+    set_tests_properties(nse_nrbc_reject_${invalid} PROPERTIES WILL_FAIL TRUE)
+  endforeach()
+
   add_executable(nse_test_fluctuating tests/test_fluctuating.f90)
   add_executable(nse_test_mapped_fluctuating tests/test_mapped_fluctuating.f90)
   target_link_libraries(nse_test_mapped_fluctuating PRIVATE NSE::core)
@@ -1159,7 +1181,9 @@ if(BUILD_TESTING)
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
   nse_apply_fortran_options(nse_test_mapped_fluctuating)
   add_test(NAME nse_mapped_fluctuating COMMAND $<TARGET_FILE:nse_test_mapped_fluctuating>)
-  set_tests_properties(nse_mapped_fluctuating PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2" TIMEOUT 120)
+  add_test(NAME nse_mapped_fluctuating_atanh COMMAND $<TARGET_FILE:nse_test_mapped_fluctuating> atanh)
+  set_tests_properties(nse_temporal_jet nse_mapped_fluctuating nse_mapped_fluctuating_atanh
+    PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2" TIMEOUT 120)
   target_link_libraries(nse_test_fluctuating PRIVATE NSE::core)
   set_target_properties(nse_test_fluctuating PROPERTIES
     Fortran_MODULE_DIRECTORY "${NSE_MODULE_DIR}/fh_test"

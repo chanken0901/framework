@@ -134,6 +134,22 @@ modules:
       - mod_model_config
       - mod_grid_fvm
 
+  mod_fh_random:
+    path: src/extensions/fluctuating/mod_fh_random.f90
+    role: library
+    requires:
+      - mod_precision
+
+  mod_init_temporal_planar_jet:
+    path: src/init/mod_init_temporal_planar_jet.f90
+    role: library
+    requires:
+      - mod_precision
+      - mod_common_config
+      - mod_model_config
+      - mod_grid_fvm
+      - mod_fh_random
+
   mod_init_imported_turbulence:
     path: src/init/mod_init_imported_turbulence.f90
     role: library
@@ -191,6 +207,7 @@ modules:
       - mod_common_config
       - mod_model_config
       - mod_init_taylor_green
+      - mod_init_temporal_planar_jet
       - mod_init_imported_turbulence
       - mod_init_shock_turbulence
       - mod_init_shock_tube_turbulence
@@ -204,12 +221,33 @@ modules:
       - mod_model_config
       - mod_init_imported_turbulence
 
+  mod_nse_fluctuating:
+    path: src/extensions/fluctuating/mod_nse_fluctuating.f90
+    role: library
+    requires:
+      - mod_precision
+      - mod_common_config
+      - mod_model_config
+      - mod_grid_fvm
+      - mod_fh_random
+
+  mod_nse_nrbc:
+    path: src/boundary/mod_nse_nrbc.f90
+    role: library
+    requires:
+      - mod_precision
+      - mod_common_config
+      - mod_model_config
+      - mod_grid_fvm
+      - mod_nse_fluctuating
+
   mod_nse_boundary:
     path: src/boundary/mod_boundary_runtime.f90
     role: library
     requires:
       - mod_precision
       - mod_common_config
+      - mod_nse_nrbc
       - mod_model_config
       - module_mpi
     features:
@@ -299,6 +337,7 @@ modules:
     requires:
       - mod_precision
       - mod_common_config
+      - mod_nse_nrbc
       - mod_model_config
       - mod_grid_fvm
       - mod_nse_boundary
@@ -315,6 +354,7 @@ modules:
     requires:
       - mod_precision
       - mod_common_config
+      - mod_nse_nrbc
       - mod_model_config
       - mod_nse_spatial_operator
       - module_mpi
@@ -328,6 +368,7 @@ modules:
     requires:
       - mod_precision
       - mod_common_config
+      - mod_nse_nrbc
       - mod_model_config
       - mod_nse_boundary
       - mod_nse_forcing_common

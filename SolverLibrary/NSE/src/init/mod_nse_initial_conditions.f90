@@ -4,6 +4,7 @@ module mod_nse_initial_conditions
   use mod_common_config, only : simulation_config
   use mod_model_config, only : nse_config
   use mod_init_taylor_green, only : initialize_taylor_green
+  use mod_init_temporal_planar_jet, only : initialize_temporal_planar_jet
   use mod_init_hit_spectral, only : initialize_hit_spectral
   use mod_init_imported_turbulence, only : initialize_imported_turbulence
   use mod_init_imported_turbulence, only : initialize_restart
@@ -51,6 +52,8 @@ contains
       end do
     case ('default', 'taylor_green', 'taylor_green_vortex')
       call initialize_taylor_green(q, sim, nse, js, je, ks, ke)
+    case ('temporal_planar_jet')
+      call initialize_temporal_planar_jet(q, sim, nse, js, je, ks, ke)
     case ('hit_spectral', 'homogeneous_isotropic_turbulence')
       call initialize_hit_spectral(q, sim, nse, js, je, ks, ke)
     case ('imported_turbulence')

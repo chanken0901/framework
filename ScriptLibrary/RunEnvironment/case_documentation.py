@@ -118,6 +118,7 @@ def write_case_documentation(
     quick_links = []
     for label, name in (
         ("衝撃波管と保存乱流：flow・boundary・numericsの設定一式", "NSE_SHOCK_TUBE_TURBULENCE_INTERACTION.md"),
+        ("時間発展型圧縮性平面噴流と熱ゆらぎの比較", "NSE_TEMPORAL_PLANAR_JET.md"),
         ("保存乱流の読み込み・配置", "NSE_IMPORTED_TURBULENCE.md"),
         ("境界条件", "NSE_BOUNDARY_CONDITIONS.md"),
         ("ハイブリッド数値解法", "NSE_HYBRID_FLUX.md"),

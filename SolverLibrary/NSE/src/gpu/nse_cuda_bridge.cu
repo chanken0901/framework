@@ -84,10 +84,14 @@ struct BoundaryView {
   double reference[boundary_face_count][5]{};
   double relaxation_strength = 0.1;
   double length_scale = -1.0;
+  bool delgado_dejoan_y = false;
+  double nrbc_y_rate[2]{};
+  double nrbc_y_distance[2]{};
 };
 
 struct NseCudaContext {
   double* axis_storage[3]{};
+  double* jet_sponge = nullptr;
   GridView grid{};
   int nvar = 0;
   int device = 0;
@@ -98,6 +102,7 @@ struct NseCudaContext {
   int global_y_start = 0;
   int global_z_start = 0;
   BoundaryView boundary{};
+  double nrbc_dt_limit = std::numeric_limits<double>::infinity();
   int convective_scheme = convective_keep6;
   int hybrid_smooth_scheme = convective_keep6;
   int hybrid_shock_scheme = convective_weno5z_roe;
@@ -259,6 +264,7 @@ void release_context(NseCudaContext* context) {
   cudaFree(context->mapped_viscous_flux);
   cudaFree(context->fh_flux);
   cudaFree(context->fh_noise);
+  cudaFree(context->jet_sponge);
   cudaFree(context->rhs);
   cudaFree(context->q0);
   cudaFree(context->q);
@@ -516,7 +522,7 @@ __global__ void boundary_halo_kernel(
       state[2] = -state[2];
     } else if (boundary.type[y_face] == boundary_dirichlet) {
       apply_dirichlet_state(state, boundary, y_face, gamma);
-    } else if (boundary.type[y_face] == boundary_non_reflecting) {
+    } else if (boundary.type[y_face] == boundary_non_reflecting && !boundary.delgado_dejoan_y) {
       const int layer = y_low
           ? grid.nghost - y : y - (grid.nghost + grid.ny) + 1;
       apply_non_reflecting_state(
@@ -1010,6 +1016,76 @@ __global__ void rhs_keep_kernel(
 #include "nse_cuda_weno5z_roe.cuh"
 #include "nse_cuda_hybrid.cuh"
 
+// Impose the normal LODI acoustic rates after deterministic transport.
+// The ghost cells already contain constant extrapolations from this plane.
+__global__ void delgado_dejoan_y_kernel(
+    const double* q, double* rhs, GridView grid, BoundaryView boundary,
+    int first_side, double gamma, double small_rho, double small_p,
+    const double* flux, double dx, double dy, double dz, int scheme, int smooth, int shock,
+    int sensor, double onset, double full) {
+  const auto linear = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (linear >= static_cast<std::size_t>(grid.nx) * grid.nz) return;
+  const int side = first_side + static_cast<int>(blockIdx.y);
+  const int sign = side == 0 ? -1 : 1;
+  const int i = static_cast<int>(linear % grid.nx) + grid.nghost;
+  const int j = side == 0 ? grid.nghost : grid.nghost + grid.ny - 1;
+  const int k = static_cast<int>(linear / grid.nx) + grid.nghost;
+  const auto cell = cell_index(grid, i, j, k);
+  const auto& ref = boundary.reference[boundary_face_y_min + side];
+  const double sound = sqrt(gamma * ref[4] / ref[0]);
+  const double impedance = ref[0] * sound;
+  double rho, u, v, w, p;
+  primitive_state(q, grid, cell, gamma, small_rho, small_p, rho, u, v, w, p);
+  const double vn = sign * v;
+  if (fabs(vn) >= sound) return;
+
+  const auto stride = grid.cell_count;
+  const double* interior = q + cell_index(grid, i, j - sign, k);
+  const double mx = interior[stride], my = interior[2 * stride], mz = interior[3 * stride];
+  const double v2 = my / interior[0];
+  const double p2 = (gamma - 1.0) * (interior[4 * stride]
+      - 0.5 * (mx * mx + my * my + mz * mz) / interior[0]);
+  const double outgoing = (vn + sound) * ((p - p2) + impedance * sign * (v - v2))
+      / boundary.nrbc_y_distance[side];
+  const double incoming = 0.5 * boundary.nrbc_y_rate[side]
+      * ((p - ref[4]) - impedance * sign * (v - ref[2]));
+
+  double* r = rhs + cell;
+  const double kinetic = 0.5 * (u * u + v * v + w * w);
+  // Only these two planes need a directional RHS. Reconstruct their y
+  // fluxes on device without keeping another volume-sized array.
+  const bool keep6 = scheme == convective_keep6 || (scheme == convective_hybrid && smooth == convective_keep6);
+  const double* metric = keep6 ? grid.axis_keep6_metric[1] : grid.axis_width[1];
+  const double h = metric ? metric[j] : dy;
+  double face[2][5], normal[5];
+  for (int f=0; f<2; ++f) {
+    if (scheme == convective_hybrid) {
+      hybrid_face_flux_cuda(q, grid, i, j-1+f, k, 1, smooth, shock, sensor, onset, full,
+                            gamma, small_rho, small_p, 1.0/dx, 1.0/dy, 1.0/dz, face[f]);
+    } else {
+      leaf_face_flux_cuda(scheme, q, grid, i, j-1+f, k, 1, gamma, small_rho, small_p, face[f]);
+    }
+  }
+  for (int m=0; m<5; ++m) normal[m] = (face[0][m] - face[1][m]) / h;
+  if (flux) {
+    const auto back = cell_index(grid, i, j-1, k);
+    for (int m=0; m<4; ++m) {
+      const auto offset = (4 + m)*stride;
+      normal[1+m] += (flux[cell+offset] - flux[back+offset]) / h;
+    }
+  }
+  const double pressure_rate = (gamma - 1.0) * (normal[4] -
+      (u*normal[1] + v*normal[2] + w*normal[3]) + kinetic*normal[0]);
+  const double dp = -0.5 * (outgoing + incoming) - pressure_rate;
+  const double dv = -0.5 * sign * (outgoing - incoming) / impedance - (normal[2] - v*normal[0]) / rho;
+  const double drho = dp / (sound * sound);
+  r[0] += drho;
+  r[stride] += u * drho;
+  r[2 * stride] += v * drho;
+  r[3 * stride] += w * drho;
+  r[2 * stride] += rho * dv;
+  r[4 * stride] = r[4 * stride] + dp / (gamma - 1.0) + kinetic * drho + rho * v * dv;
+}
 
 __device__ inline double energy_quadratic(
     const double* primitive, const GridView& grid,
@@ -1639,6 +1715,23 @@ __global__ void watanabe_heat_kernel(double* rhs, GridView grid, double heat, st
   rhs[cell+4*grid.cell_count] += heat;
 }
 #endif
+
+// The same face transfers as add_jet_sponge. No extra halo exchange or staging.
+__global__ void jet_sponge_kernel(const double* q, double* rhs, GridView grid,
+                                  const double* weights, double dt, std::size_t count) {
+  const auto linear = static_cast<std::size_t>(blockIdx.x)*blockDim.x + threadIdx.x;
+  if (linear >= count) return;
+  const auto jk = linear / grid.nx;
+  const int j = static_cast<int>(jk % grid.ny);
+  const double wm = weights[2*j], wp = weights[2*j+1];
+  if (wm == 0.0 && wp == 0.0) return;
+  const auto cell = cell_index(grid, linear % grid.nx + grid.nghost, j + grid.nghost,
+                               jk / grid.ny + grid.nghost);
+  for (int v=0; v<5; ++v) {
+    const auto m = cell + v*grid.cell_count;
+    rhs[m] += (wm*(q[m-grid.nx_total]-q[m]) + wp*(q[m+grid.nx_total]-q[m])) / dt;
+  }
+}
 
 __global__ void ssprk_stage_kernel(
     double* q,
@@ -2355,6 +2448,22 @@ bool launch_rhs(NseCudaContext* context) {
     }
     if (!check_cuda(cudaGetLastError(), "viscous kernel")) {
       return false;
+    }
+  }
+  if (context->boundary.delgado_dejoan_y) {
+    const auto& grid = context->grid;
+    const bool low = context->global_y_start == 0;
+    const bool high = context->global_y_start + grid.ny == context->global_ny;
+    if (low || high) {
+      auto blocks = block_count(static_cast<std::size_t>(grid.nx) * grid.nz);
+      blocks.y = low && high ? 2 : 1;
+      delgado_dejoan_y_kernel<<<blocks, 256>>>(
+          context->q, context->rhs, grid, context->boundary, low ? 0 : 1,
+          context->gamma, context->small_rho, context->small_p,
+          context->fh_enabled ? context->fh_flux : nullptr, context->dx, context->dy, context->dz,
+          context->convective_scheme, context->hybrid_smooth_scheme, context->hybrid_shock_scheme,
+          context->hybrid_sensor, context->hybrid_sensor_onset, context->hybrid_sensor_full);
+      if (!check_cuda(cudaGetLastError(), "Delgado-Dejoan y boundary kernel")) return false;
     }
   }
 #if defined(NSE_FORCING_CUFFT)
@@ -3505,7 +3614,7 @@ NSE_CUDA_EXPORT int nse_cuda_compute_dt(void* handle, double* dt) {
     set_error("computed CFL wave speed is not positive and finite");
     return 1;
   }
-  *dt = context->cfl / max_speed;
+  *dt = std::min(context->cfl / max_speed, context->nrbc_dt_limit);
   return 0;
 }
 
@@ -3573,6 +3682,31 @@ NSE_CUDA_EXPORT int nse_cuda_upload_axis(void* handle, int axis, int n,
   return 0;
 }
 
+NSE_CUDA_EXPORT int nse_cuda_configure_nrbc_y(
+    void* handle, const double* rates, const double* distances) {
+  auto* context = static_cast<NseCudaContext*>(handle);
+  if (!context || !rates || !distances || context->grid.ny < 2
+      || context->boundary.type[boundary_face_y_min] != boundary_non_reflecting
+      || context->boundary.type[boundary_face_y_max] != boundary_non_reflecting) {
+    set_error("Delgado-Dejoan requires two non-reflecting y faces and at least two local y cells");
+    return 1;
+  }
+  for (int side = 0; side < 2; ++side) {
+    if (!std::isfinite(rates[side]) || rates[side] <= 0.0
+        || !std::isfinite(distances[side]) || distances[side] <= 0.0) {
+      set_error("invalid Delgado-Dejoan relaxation rate or y-center spacing");
+      return 1;
+    }
+  }
+  auto& boundary = context->boundary;
+  boundary.delgado_dejoan_y = true;
+  std::copy_n(rates, 2, boundary.nrbc_y_rate);
+  std::copy_n(distances, 2, boundary.nrbc_y_distance);
+  // Both end rates are global, including on ranks without a physical y face.
+  context->nrbc_dt_limit = 2.0 * context->cfl / std::max(rates[0], rates[1]);
+  return 0;
+}
+
 NSE_CUDA_EXPORT int nse_cuda_configure_transport(void* handle, int variable, double tref, double s) {
   auto* c=static_cast<NseCudaContext*>(handle);
   if(!c || (variable!=0 && variable!=1) || !std::isfinite(tref) || tref<=0 ||
@@ -3604,7 +3738,8 @@ NSE_CUDA_EXPORT int nse_cuda_configure_fh(void* handle, double beta, int seed, i
     set_error("LLNS allocation size overflow"); return 1;
   }
   if(!check_cuda(cudaMalloc(reinterpret_cast<void**>(&c->fh_flux),12*c->grid.cell_count*sizeof(double)),"allocate LLNS flux") ||
-      !check_cuda(cudaMalloc(reinterpret_cast<void**>(&c->fh_noise),c->state_bytes),"allocate LLNS increment")) return 1;
+      (beta>0 && !check_cuda(cudaMalloc(reinterpret_cast<void**>(&c->fh_noise),c->state_bytes),
+                             "allocate LLNS increment"))) return 1;
   c->fh_beta=beta; c->fh_seed=seed; c->fh_step=step; c->fh_enabled=true;
   return 0;
 }
@@ -3618,6 +3753,10 @@ NSE_CUDA_EXPORT int nse_cuda_begin_ssprk3(void* handle, double dt) {
   }
   if (!std::isfinite(dt) || dt <= 0.0) {
     set_error("SSPRK3 time step must be positive and finite");
+    return 1;
+  }
+  if (dt > context->nrbc_dt_limit) {
+    set_error("dt exceeds incoming acoustic relaxation bound");
     return 1;
   }
   if(context->fh_enabled) {
@@ -3645,16 +3784,34 @@ NSE_CUDA_EXPORT int nse_cuda_advance_ssprk3_stage(
   }
   // Called after the MPI halo exchange (or local periodic fill). Capture the
   // beginning-of-step Ito increment before any RK update; keep it on device.
-  if(context->fh_enabled && stage==1 && !launch_fh(context,true,dt)) return 1;
+  if(context->fh_noise && stage==1 && !launch_fh(context,true,dt)) return 1;
   if (!launch_rhs(context)) return 1;
+  if (context->jet_sponge) {
+    jet_sponge_kernel<<<block_count(context->physical_count),256>>>(
+        context->q,context->rhs,context->grid,context->jet_sponge,dt,context->physical_count);
+    if (!check_cuda(cudaGetLastError(),"temporal jet sponge")) return 1;
+  }
   const int budget_status = check_euler_budget(context, dt);
   if (budget_status != 0) return budget_status;
   if (!launch_stage(context, dt, stage)) return 1;
   if(context->fh_enabled && stage==3) {
-    fh_kick_kernel<<<block_count(context->physical_count),256>>>(context->q,context->fh_noise,context->grid,dt);
-    if(!check_cuda(cudaGetLastError(),"LLNS Ito kick") || !validate_state(context,4)) return 1;
+    // The matched deterministic control retains FH transport and its dt bound.
+    if(context->fh_noise) {
+      fh_kick_kernel<<<block_count(context->physical_count),256>>>(context->q,context->fh_noise,context->grid,dt);
+      if(!check_cuda(cudaGetLastError(),"LLNS Ito kick") || !validate_state(context,4)) return 1;
+    }
     ++context->fh_step;
   }
+  return 0;
+}
+
+NSE_CUDA_EXPORT int nse_cuda_configure_jet_sponge(void* handle, const double* weights) {
+  auto* c = static_cast<NseCudaContext*>(handle);
+  if (!c || !weights || c->jet_sponge) { set_error("invalid jet sponge setup"); return 1; }
+  const auto bytes = 2*sizeof(double)*c->grid.ny;
+  if (!check_cuda(cudaSetDevice(c->device), "select jet device") ||
+      !check_cuda(cudaMalloc(reinterpret_cast<void**>(&c->jet_sponge),bytes), "allocate jet sponge") ||
+      !check_cuda(cudaMemcpy(c->jet_sponge,weights,bytes,cudaMemcpyHostToDevice), "upload jet sponge")) return 1;
   return 0;
 }
 

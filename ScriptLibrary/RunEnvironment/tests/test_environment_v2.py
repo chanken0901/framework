@@ -219,6 +219,183 @@ class EnvironmentV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(CaseInputError, "requires zero velocity"):
             render_case_input(path, manifest, "nse", "cpu_mpi")
 
+    def generate_jet(self, *, matched=True, **simulation):
+        defaults = load_yaml(SCRIPT / "environment.temporal_planar_jet.yaml")
+        defaults["source"] = self.design["source"]
+        defaults["destination"].update(self.design["destination"])
+        defaults["models"]["nse"]["simulation"]["fluctuating_hydrodynamics"] = matched
+        defaults["models"]["nse"]["simulation"].update(simulation)
+        if not matched:
+            del defaults["models"]["nse"]["simulation"]["noise_enabled"]
+        self.design = defaults
+        output = self.generate()
+        return output, output / "cases/case0001/case.yaml", output / "SolverLibrary/NSE/solver_manifest.yaml"
+
+    def test_jet_matched_pair(self):
+        output, path, manifest = self.generate_jet()
+        case = load_yaml(path)
+        self.assertEqual(required_paths(case), [])
+        self.assertEqual(case["flow"]["type"], "temporal_planar_jet")
+        self.assertEqual(case["boundary"]["non_reflecting"],
+                         {"formulation": "delgado_dejoan_2008", "delta_r": 0.4})
+        self.assertEqual(case["grid"]["mapping"], {"type": "atanh", "strength": [0, 4, 0]})
+        self.assertEqual(case["numerics"]["convective_scheme"], "keep6")
+        self.assertEqual(case["solver"]["mpi_processes"], 4)
+        ext = path.parent / case["extensions"]["fluctuating_hydrodynamics"]
+        settings = load_yaml(ext)
+        self.assertIs(settings["config"]["noise_enabled"], False)
+        self.assertEqual(settings["config"]["boundary_models"],
+                         {"y_min": "thermal_reservoir", "y_max": "thermal_reservoir"})
+        off = (path.parent / "input.dat").read_text(encoding="ascii")
+        self.assertIn("fh_enabled = .true.", off)
+        self.assertIn("fh_boltzmann_number = 0\n", off)
+        self.assertIn('initial_condition = "temporal_planar_jet"', off)
+        self.assertIn("grid_stretch = 0, 4, 0", off)
+        self.assertIn('boundary_y_min = "non_reflecting"', off)
+        self.assertIn('boundary_y_max = "non_reflecting"', off)
+        self.assertIn('boundary_nrbc_formulation = "delgado_dejoan_2008"', off)
+        self.assertIn("boundary_nrbc_delta_r = 0.4", off)
+        self.assertNotIn("boundary_relaxation_strength", off)
+        self.assertNotIn("boundary_length_scale", off)
+        self.assertIn("fh_boundary_model = 0, 0, 1, 1, 0, 0", off)
+        self.assertIn("jet_seed = 24680", off)
+        self.assertIn("jet_sponge_width = 0\n", off)
+        self.assertIn("jet_sponge_strength = 0\n", off)
+        self.design["models"]["nse"]["simulation"]["noise_enabled"] = True
+        second = self.generate()
+        self.assertNotEqual(second, output)
+        second_case = second / "cases/case0002"
+        self.assertIs(load_yaml(second_case / "config/fluctuating_hydrodynamics.yaml")["config"]["noise_enabled"], True)
+        self.assertEqual((path.parent / "input.dat").read_text(encoding="ascii"), off)
+        settings["config"]["noise_enabled"] = True
+        ext.write_text(dump_case_yaml(settings), encoding="utf-8")
+        subprocess.run([sys.executable, str(output / "tools/run_case.py"), "--prepare"], cwd=output, check=True)
+        on = (path.parent / "input.dat").read_text(encoding="ascii")
+        self.assertEqual(on, (second_case / "input.dat").read_text(encoding="ascii").replace("case0002", "case0001"))
+        self.assertNotEqual(off, on)
+        self.assertEqual([line for line in on.splitlines() if line not in off.splitlines()],
+                         [line for line in on.splitlines() if "fh_boltzmann_number" in line])
+
+        # The same editable case drives the three Mach numbers of Table I.
+        for mach in (0.6, 1.6, 2.6):
+            case["physics"]["nse"]["mach_number"] = mach
+            case["grid"].update(nx=2200, ny=1400, nz=1100)
+            rho = 101300 / (287 * 300)
+            mu = 1.724e-5 * (300/273)**1.5 * 383.4 / 410.4
+            h = 14000 * mu / (rho * mach * math.sqrt(1.4*287*300))
+            for profile in ("cpu_mpi", "cuda_single", "cuda_mpi"):
+                with self.subTest(mach=mach, profile=profile):
+                    case["solver"]["mpi_processes"] = 1 if profile == "cuda_single" else 4
+                    path.write_text(dump_case_yaml(case), encoding="utf-8")
+                    _, text = render_case_input(path, manifest, "nse", profile)
+                    values = dict(line.strip().split(" = ", 1) for line in text.splitlines()
+                                  if line.startswith("  ") and " = " in line)
+                    for key in ("boundary_y_min_reference_p", "boundary_y_max_reference_p",
+                                "viscosity_temperature_ref"):
+                        self.assertAlmostEqual(float(values[key]), 1 / (1.4 * mach**2))
+                    beta = 1.380649e-23 / (rho * 287 * h**3)
+                    self.assertTrue(math.isclose(float(values["fh_boltzmann_number"]), beta, rel_tol=1e-13))
+
+    def test_jet_legacy_boundary_and_update(self):
+        output, path, _ = self.generate_jet(nrbc_formulation="characteristic_relaxation")
+        case = load_yaml(path)
+        self.assertEqual(case["boundary"]["non_reflecting"], {
+            "formulation": "characteristic_relaxation", "relaxation_strength": 0.1, "length_scale": "auto"})
+        settings = load_yaml(path.parent / case["extensions"]["fluctuating_hydrodynamics"])
+        self.assertEqual(settings["config"]["boundary_models"],
+                         {"y_min": "no_external_noise", "y_max": "no_external_noise"})
+        legacy = path.with_name("input.dat").read_text(encoding="ascii")
+        self.assertNotIn("boundary_nrbc_", legacy)
+        self.assertIn("boundary_relaxation_strength = 0.1", legacy)
+        self.assertIn("boundary_length_scale = -1", legacy)
+        self.assertIn("fh_boundary_model = 0, 0, 0, 0, 0, 0", legacy)
+        self.assertIn("jet_sponge_width = 8\n", legacy)
+        self.assertIn("jet_sponge_strength = 0.2", legacy)
+
+        # Updating the tools must preserve the user's existing case and extension.
+        del self.design["models"]["nse"]["simulation"]["nrbc_formulation"]
+        self.assertEqual(self.generate(update=True, case_id="1"), output)
+        self.assertEqual(path.with_name("input.dat").read_text(encoding="ascii"), legacy)
+
+    def test_jet_nrbc_selection(self):
+        design = {"schema_version": 2, "model": {"name": "nse"},
+                  "simulation": {"scenario": "temporal_planar_jet"}}
+        self.assertEqual(validate_simulation(design)["nrbc_formulation"], "delgado_dejoan_2008")
+        design["case"] = {"settings": {"boundary": {"non_reflecting": {"length_scale": "auto"}}}}
+        self.assertEqual(validate_simulation(design)["nrbc_formulation"], "characteristic_relaxation")
+        design["simulation"]["nrbc_formulation"] = "delgado_dejoan_2008"
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            validate_simulation(design)
+        del design["case"]
+        design["simulation"]["nrbc_formulation"] = "unsupported"
+        with self.assertRaisesRegex(ValueError, "nrbc_formulation"):
+            validate_simulation(design)
+        design["simulation"].update(scenario="taylor_green", nrbc_formulation="delgado_dejoan_2008")
+        with self.assertRaisesRegex(ValueError, "requires scenario: temporal_planar_jet"):
+            validate_simulation(design)
+
+    def test_inline_nrbc_replaces_incompatible_template_options(self):
+        self.use_common_design()
+        nse = self.design["models"]["nse"]
+        nse["simulation"].update(scenario="uniform_rest", convection="keep2")
+        nse["case"]["settings"] = {
+            "grid": {"nx": 16, "ny": 16, "nz": 16, "x_min": 0, "x_max": 1,
+                     "y_min": 0, "y_max": 1, "z_min": 0, "z_max": 1},
+            "physics": {"nse": {"reynolds_number": 100, "mach_number": 0.1}},
+            "time": {"cfl": 0.1, "nsteps": 10, "t_max": 0.01},
+            "boundary": {
+                "non_reflecting": {"formulation": "delgado_dejoan_2008", "delta_r": 0.25},
+                "faces": {face: {"type": "non_reflecting", "reference_state": "ambient"}
+                          for face in ("y_min", "y_max")},
+                "reference_states": {"ambient": {"density": 1, "velocity": [0, 0, 0], "pressure": 0.714286}},
+            },
+        }
+        case_dir = self.generate() / "cases/case0001"
+        text = (case_dir / "input.dat").read_text(encoding="ascii")
+        self.assertIn("boundary_nrbc_delta_r = 0.25\n", text)
+        self.assertIn('viscous_scheme = "fv2"', text)
+        self.assertNotIn("boundary_relaxation_strength", text)
+
+    def test_jet_deterministic_and_validation(self):
+        _, path, manifest = self.generate_jet(matched=False)
+        case = load_yaml(path)
+        self.assertNotIn("extensions", case)
+        _, text = render_case_input(path, manifest, "nse", "cpu_mpi")
+        self.assertNotIn("fh_enabled", text)
+        self.assertIn('boundary_nrbc_formulation = "delgado_dejoan_2008"', text)
+        self.assertIn("reynolds = 14000", text)
+        self.assertIn("jet_rms = 0.02", text)
+        for dotted, value, diagnostic in (
+            ("grid.mapping.strength", [1, 4, 0], "atanh stretching"),
+            ("grid.mapping.strength", [0, 0, 0], "atanh stretching"),
+            ("physics.nse.mach_number", 0, "positive"),
+            ("physics.nse.viscosity_temperature_ref", 1, "viscosity_temperature_ref"),
+            ("flow.temporal_planar_jet.theta", 0, "theta"),
+            ("flow.temporal_planar_jet.seed", 2**31, "seed"),
+            ("flow.temporal_planar_jet.rms", -1, "rms"),
+            ("flow.temporal_planar_jet.sponge_width", 14.5, "sponge_width"),
+            ("flow.temporal_planar_jet.sponge_strength", 1.1, "sponge_strength"),
+            ("boundary.faces.y_min", {"type": "reflective"}, "non_reflecting"),
+        ):
+            changed = copy.deepcopy(case)
+            target = changed
+            *parents, key = dotted.split(".")
+            for parent in parents:
+                target = target[parent]
+            target[key] = value
+            path.write_text(dump_case_yaml(changed), encoding="utf-8")
+            with self.subTest(key=dotted, value=value), self.assertRaisesRegex(CaseInputError, diagnostic):
+                render_case_input(path, manifest, "nse", "cpu_mpi")
+
+    def test_noise_selection_requires_matched_transport(self):
+        self.design["model"] = {"name": "nse"}
+        self.design["simulation"].update(noise_enabled=False, fluctuating_hydrodynamics=False)
+        with self.assertRaisesRegex(ValueError, "requires fluctuating_hydrodynamics"):
+            validate_simulation(self.design)
+        self.design["simulation"].update(noise_enabled="true", fluctuating_hydrodynamics=True)
+        with self.assertRaisesRegex(ValueError, "noise_enabled must be"):
+            validate_simulation(self.design)
+
     def test_windows_target_by_name(self):
         self.use_common_design()
         self.design.pop("target")

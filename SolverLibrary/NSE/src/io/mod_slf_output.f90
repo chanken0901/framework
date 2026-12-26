@@ -157,11 +157,11 @@ if (present(ke)) local_range(6) = ke
       write(u,'(A,ES24.16,A,ES24.16,A,ES24.16,A)') '  "spacing": [', cfg%dx, ', ', cfg%dy, ', ', cfg%dz, '],'
     else
       write(u,'(A)') '  "spacing": null,'
-      write(u,'(A)') '  "grid_mapping": "sinh",'
+      write(u,'(A)') '  "grid_mapping": "'//trim(cfg%grid_mapping)//'",'
       write(u,'(A,ES24.16,A,ES24.16,A,ES24.16,A)') &
         '  "grid_stretch": [',cfg%grid_stretch(1),',',cfg%grid_stretch(2),',',cfg%grid_stretch(3),'],'
       if(cfg%output_format=='slf') then
-        write(u,'(A)') '  "coordinates": "sinh mapping from bounds/stretch in each NSEGRID1 SLF trailer",'
+        write(u,'(A)') '  "coordinates": "'//trim(cfg%grid_mapping)//' mapping from bounds/stretch in each NSEGRID1 SLF trailer",'
       else
         write(u,'(A)') '  "coordinates": "VTR cell edges; no ghost cells",'
       end if
@@ -475,7 +475,7 @@ write(u,'(A)') '}'
     integer :: u,ios,iv,i,j,k,g,a,r,ierr
     integer :: ext(6),counts(3),starts(3),ends(3)
     integer, allocatable :: ranges(:,:)
-    real(dp) :: lo(3),hi(3),beta,s,fraction,x
+    real(dp) :: lo(3),hi(3),x
     character(len=512) :: fname,piece
     character(len=100) :: extent_text
 
@@ -523,15 +523,18 @@ write(u,'(A)') '}'
     lo=[cfg%x_min,cfg%y_min,cfg%z_min];hi=[cfg%x_max,cfg%y_max,cfg%z_max]
     do a=1,3
       write(u,'(A)') '<DataArray type="Float64" format="ascii">'
-      beta=cfg%grid_stretch(a)
       do i=starts(a),ends(a)
-        s=real(i,dp)/counts(a)
-        fraction=s
-        if(trim(cfg%grid_mapping)=='sinh'.and.beta>=sqrt(epsilon(beta))) &
-          fraction=.5_dp*(1+sinh(beta*(2*s-1))/sinh(beta))
-        x=lo(a)+(hi(a)-lo(a))*fraction
-        if(i==0) x=lo(a)
-        if(i==counts(a)) x=hi(a)
+        if(cfg%grid_mapping=='uniform') then
+          x=lo(a)+(hi(a)-lo(a))*(real(i,dp)/counts(a))
+          if(i==counts(a)) x=hi(a)
+        else
+          ! Write the same face coordinates used by the solver, on every rank.
+          select case(a)
+          case(1);x=axis_x%edge(i)
+          case(2);x=axis_y%edge(i)
+          case(3);x=axis_z%edge(i)
+          end select
+        end if
         write(u,'(ES25.17E3)') x
       end do
       write(u,'(A)') '</DataArray>'

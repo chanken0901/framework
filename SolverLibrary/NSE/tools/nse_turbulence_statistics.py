@@ -468,7 +468,7 @@ def _write_metadata(
             'solver_integral_*': 'sum(Q * integration_weight); KEEP6 uses product D6(x), otherwise physical volume.',
             'turbulent_mach_number': 'sqrt(sum(component variance)) / volume_mean(sqrt(gamma*p/rho))',
             'unavailable_columns': 'Viscosity, dissipation, spectral length scales, Re scales and spectral error are NaN; no FFT or derivative approximation is performed.',
-            'geometry': 'sinh edges reconstructed from NSEGRID1; no interpolation',
+            'geometry': 'Mapped edges reconstructed from NSEGRID1 (sinh or atanh); no interpolation',
         }
     with metadata_path.open("w", encoding="utf-8") as handle:
         json.dump(metadata, handle, indent=2, ensure_ascii=True)

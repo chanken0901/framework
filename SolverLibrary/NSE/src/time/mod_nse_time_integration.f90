@@ -6,7 +6,9 @@ module mod_nse_time_integration
   use mod_nse_spatial_operator, only : compute_nse_rhs
   use mod_viscous_scheme, only : viscous_dt_limit
   use mod_nse_fluctuating, only : add_fh_noise
+  use mod_grid_fvm, only : jet_sponge_weights
   use mod_nse_boundary, only : apply_nse_boundary
+  use mod_nse_nrbc, only : nrbc_dt_limit
   use module_mpi, only : mp_barrier, mp_allminr8
   implicit none
   private
@@ -52,9 +54,37 @@ contains
       dt = nse%cfl / (max_speed*(1/sim%dx+1/sim%dy+1/sim%dz))
     call viscous_dt_limit(q, diffusion_dt, sim, nse, js, je, ks, ke)
     dt = min(dt, diffusion_dt)
+    if (nse%boundary_nrbc_formulation=='delgado_dejoan_2008') dt=min(dt,nrbc_dt_limit(sim,nse))
     call mp_barrier
     call mp_allminr8(dt)
   end subroutine compute_nse_dt
+
+  subroutine add_jet_sponge(q,rhs,dt,sim,nse,js,je,ks,ke)
+    type(simulation_config), intent(in) :: sim
+    type(nse_config), intent(in) :: nse
+    integer, intent(in) :: js,je,ks,ke
+    real(dp), intent(in) :: dt
+    real(dp), intent(in) :: q(1-sim%nghost:,js-sim%nghost:,ks-sim%nghost:,:)
+    real(dp), intent(inout) :: rhs(1-sim%nghost:,js-sim%nghost:,ks-sim%nghost:,:)
+    real(dp) :: w(2)
+    integer :: i,j,k,v
+    ! Stage halos are already current. The dimensionless strength is per
+    ! full step, not per unit time. Do not filter the interior or the Ito kick.
+    !$omp do collapse(2) schedule(static) private(w,v,i)
+    do k=ks,ke
+      do j=js,je
+        w=jet_sponge_weights(sim,nse%jet_sponge_width,nse%jet_sponge_strength,j)
+        if (all(w==0.0_dp)) cycle
+        do v=1,5
+          do i=1,sim%nx
+            rhs(i,j,k,v)=rhs(i,j,k,v)+(w(1)*(q(i,j-1,k,v)-q(i,j,k,v)) &
+                                      +w(2)*(q(i,j+1,k,v)-q(i,j,k,v)))/dt
+          end do
+        end do
+      end do
+    end do
+    !$omp end do
+  end subroutine add_jet_sponge
 
   subroutine advance_nse_ssprk3(q, q0, rhs, fface, dt, sim, nse, js, je, ks, ke)
     type(simulation_config), intent(in) :: sim
@@ -67,6 +97,10 @@ contains
     real(dp), intent(inout) :: dt
     integer :: i, j, k, retry, stage
     real(dp) :: fh_dt_limit
+
+    if (sim%use_fixed_dt.and.nse%boundary_nrbc_formulation=='delgado_dejoan_2008') then
+      if (dt>nrbc_dt_limit(sim,nse)) error stop 'dt exceeds incoming acoustic relaxation bound'
+    end if
 
     if (nse%fh_enabled) then
       if(sim%use_fixed_dt.and.nse%viscosity_model=='sutherland') call apply_nse_boundary(q,sim,nse,js,je,ks,ke)
@@ -92,6 +126,7 @@ contains
         call check_step_budget(q,rhs,0.0_dp,sim,nse,js,je,ks,ke,.true.)
         if (budget_status /= 0.0_dp) exit
         call compute_nse_rhs(q,rhs,fface,sim,nse,js,je,ks,ke)
+        if (sim%initial_condition=='temporal_planar_jet') call add_jet_sponge(q,rhs,dt,sim,nse,js,je,ks,ke)
         call check_step_budget(q,rhs,dt,sim,nse,js,je,ks,ke,.false.)
         if (budget_status /= 0.0_dp) exit
         !$OMP DO collapse(2) schedule(static)
@@ -112,7 +147,7 @@ contains
         !$OMP END DO
       end do
       if (budget_status == 0.0_dp) then
-        if (nse%fh_enabled) then
+        if (nse%fh_enabled.and.nse%fh_boltzmann_number>0.0_dp) then
           ! Ito coefficients are evaluated at the beginning of the step.
           ! Never redraw/reject a stochastic increment to enforce positivity:
           ! fixed-dt failures restore the old state and terminate below.

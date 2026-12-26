@@ -54,7 +54,7 @@ def _read_exact(f, nbytes: int) -> bytes:
     return b
 
 
-def read_slf(path: str | Path, *, allow_nonuniform: bool = False) -> SLFData:
+def read_slf(path: str | Path, *, allow_nonuniform: bool = False, mmap: bool = False) -> SLFData:
     """単一SLFファイルの固定ヘッダー、変数名、float64配列を読み込む。"""
     path = Path(path)
     with path.open("rb") as f:
@@ -90,7 +90,12 @@ def read_slf(path: str | Path, *, allow_nonuniform: bool = False) -> SLFData:
         count = nx * ny * nz * nvar
         if path.stat().st_size - f.tell() < count * 8:
             raise EOFError(f'{path}: truncated SLF field payload')
-        raw_data = np.fromfile(f, dtype="<f8", count=count)
+        if mmap:
+            offset = f.tell()
+            raw_data = np.memmap(f, dtype="<f8", mode="r", offset=offset, shape=(count,))
+            f.seek(offset + count * 8)
+        else:
+            raw_data = np.fromfile(f, dtype="<f8", count=count)
         if raw_data.size != count:
             raise EOFError(f"{path}: data size mismatch: expected {count}, got {raw_data.size}")
         physics = f.read(80)
@@ -120,7 +125,7 @@ def validate_mapped_header(slf: SLFData, physics: bytes) -> None:
     ng = int(slf.meta[5])
     valid = (h[0] == 1 and h[1] >= 0 and min(h[2:5]) >= 3 and
              1 <= h[5] <= h[6] <= h[3] and 1 <= h[7] <= h[8] <= h[4] and
-             h[9] in (0, 1) and h[10] in (0, 1, 2) and h[11] == 1 and
+             h[9] in (0, 1) and h[10] in (0, 1, 2) and h[11] in (1, 2) and
              all(v in (0, 1) for v in h[12:15]) and 0 <= ng <= min(h[2:5]) and
              0 <= slf.meta[1] < slf.meta[6] <= 100000 and
              slf.version == 1 and slf.meta[7] == 1 and slf.shape[3] == 5 and
@@ -140,15 +145,24 @@ def validate_mapped_header(slf: SLFData, physics: bytes) -> None:
         raise ValueError(f'{slf.path}: invalid/inconsistent mapped SLF metadata')
 
 
-def mapped_axes(slf: SLFData):
-    """Physical edges, volumes and solver quadrature, matching mod_grid_axis."""
+def mapped_axis_data(slf: SLFData):
+    """Return three 1-D sets of faces, widths and quadrature weights, without a volume array."""
     h, r = slf.grid_header, slf.grid_values
     edges, widths, metrics = [], [], []
     for a, n in enumerate(h[2:5]):
         lower, upper = r[6+2*a:8+2*a]
         beta = r[12+a]
         s = np.arange(n+1, dtype=float)/n
-        fraction = s if beta < np.sqrt(np.finfo(float).eps) else .5*(1+np.sinh(beta*(2*s-1))/np.sinh(beta))
+        if beta < np.sqrt(np.finfo(float).eps):
+            fraction = s
+        elif h[11] == 1:
+            fraction = .5*(1+np.sinh(beta*(2*s-1))/np.sinh(beta))
+        elif h[11] == 2:
+            # Only interior faces: at high stretch tanh(beta) can round to 1.
+            fraction = s.copy()
+            fraction[1:-1] = .5*(1+np.arctanh(np.tanh(beta)*(2*s[1:-1]-1))/beta)
+        else:
+            raise ValueError('Unknown mapped SLF coordinate transform')
         e = lower+(upper-lower)*fraction
         e[0], e[-1] = lower, upper
         d = np.diff(e)
@@ -163,24 +177,28 @@ def mapped_axes(slf: SLFData):
         if np.any(d <= 0) or (h[9] and np.any(metric <= 0)):
             raise ValueError('Nonpositive mapped grid width/metric')
         edges.append(e); widths.append(d); metrics.append(metric if h[9] else d)
+    return edges, widths, metrics
+
+
+def mapped_axes(slf: SLFData):
+    """Physical edges, volumes and solver quadrature, matching mod_grid_axis."""
+    edges, widths, metrics = mapped_axis_data(slf)
     product = lambda v: v[0][:, None, None]*v[1][None, :, None]*v[2][None, None, :]
     return edges, product(widths), product(metrics)
 
 
-def merge_mapped(files: list[Path]):
-    """Strict rank merge using SLF metadata, without relying on meta.json."""
-    first = read_slf(files[0], allow_nonuniform=True)
+def iter_mapped_blocks(files: list[Path], first: SLFData, *, mmap: bool = False):
+    """Validate rank headers and coverage. Consumers check finite states in their own chunks."""
     if first.grid_header is None:
         raise ValueError('Expected mapped SLF')
     h = first.grid_header
     if len(files) != first.meta[6]:
         raise ValueError('Missing mapped SLF rank files')
-    result = np.empty((*h[2:5], 5))
     filled = np.zeros(h[3:5], dtype=bool)
     ranks = set()
     common = (0, 1, 2, 3, 4, 9, 10, 11, 12, 13, 14)
     for index, path in enumerate(files):
-        slf = first if index == 0 else read_slf(path, allow_nonuniform=True)
+        slf = first if index == 0 else read_slf(path, allow_nonuniform=True, mmap=mmap)
         p = slf.grid_header
         if (p is None or tuple(p[i] for i in common) != tuple(h[i] for i in common) or
                 slf.grid_values != first.grid_values or slf.meta[6] != first.meta[6]):
@@ -191,12 +209,24 @@ def merge_mapped(files: list[Path]):
             raise ValueError('Duplicate/overlapping mapped SLF ranks')
         ranks.add(rank)
         local = crop_center_to_shape(slf.data, (h[2], p[6]-p[5]+1, p[8]-p[7]+1), path)
+        filled[ys, zs] = True
+        yield ys, zs, local
+    if not np.all(filled):
+        raise ValueError('Missing mapped SLF domain coverage')
+
+
+def merge_mapped(files: list[Path]):
+    """Strict rank merge using SLF metadata, without relying on meta.json."""
+    first = read_slf(files[0], allow_nonuniform=True)
+    if first.grid_header is None:
+        raise ValueError('Expected mapped SLF')
+    if len(files) != first.meta[6]:
+        raise ValueError('Missing mapped SLF rank files')
+    result = np.empty((*first.grid_header[2:5], 5))
+    for ys, zs, local in iter_mapped_blocks(files, first):
         if not np.all(np.isfinite(local)):
             raise ValueError('Nonfinite mapped SLF state')
         result[:, ys, zs, :] = local
-        filled[ys, zs] = True
-    if not np.all(filled):
-        raise ValueError('Missing mapped SLF domain coverage')
     return first, result
 
 

@@ -14,10 +14,10 @@ import slf_to_paraview_merged_cropghost as pv
 import nse_turbulence_statistics as stats
 
 
-def fixture(root, rank=0, count=1, norm=1, periodic=1):
+def fixture(root, rank=0, count=1, norm=1, periodic=1, mapping=1):
     n, ng = 6, 3
     js, je = (1, 6) if count == 1 else (1+3*rank, 3+3*rank)
-    h = (1, 10, n, n, n, js, je, 1, n, norm, 2 if norm else 1, 1, periodic, periodic, periodic)
+    h = (1, 10, n, n, n, js, je, 1, n, norm, 2 if norm else 1, mapping, periodic, periodic, periodic)
     r = (.25, 1.67, 100., .72, 1., .1, 0., 2., -1., 1., 0., 3., .7, 1., 1.5)
     shape = (n+2*ng, je-js+1+2*ng, n+2*ng, 5)
     meta = (10, rank, n, n, n, ng, count, 1)
@@ -42,6 +42,20 @@ def fixture(root, rank=0, count=1, norm=1, periodic=1):
 
 
 class MappedSlfTests(unittest.TestCase):
+    def test_atanh_grid_and_rank_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = [fixture(root, rank, 2, mapping=2) for rank in range(2)]
+            first, _ = pv.merge_mapped(files)
+            edges, volumes, weights = pv.mapped_axes(first)
+            expected = np.arctanh(np.tanh(1.)*np.linspace(-1., 1., 7))
+            np.testing.assert_allclose(edges[1], expected, atol=1.e-14)
+            self.assertAlmostEqual(volumes.sum(), 12.)
+            self.assertAlmostEqual(weights.sum(), 12.)
+            fixture(root, 1, 2, mapping=1)
+            with self.assertRaisesRegex(ValueError, 'Mixed grid'):
+                pv.merge_mapped(files)
+
     def test_rank_merge_and_weighted_statistics(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = [fixture(Path(tmp), rank, 2) for rank in range(2)]

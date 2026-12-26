@@ -159,7 +159,7 @@ contains
       (velocity_xp(3)-velocity_xm(3))/(2.0_dp*sim%dx)
     vorticity(3) = (velocity_xp(2)-velocity_xm(2))/(2.0_dp*sim%dx) - &
       (velocity_yp(1)-velocity_ym(1))/(2.0_dp*sim%dy)
-    if (sim%grid_mapping == 'sinh') then
+    if (sim%grid_mapping == 'sinh' .or. sim%grid_mapping == 'atanh') then
       call velocity_pressure_at(q,i,j,k,sim,nse,js,ks,vc,pressure_center)
       dl=[axis_x%center(i)-axis_x%center(i-1), &
           axis_y%center(j)-axis_y%center(j-1),axis_z%center(k)-axis_z%center(k-1)]
@@ -189,7 +189,7 @@ contains
     pressure_curvature = abs(pressure_plus-2.0_dp*pressure_center + &
       pressure_minus) / (pressure_plus+2.0_dp*pressure_center + &
       pressure_minus+sensor_epsilon)
-    if (sim%grid_mapping == 'sinh') then
+    if (sim%grid_mapping == 'sinh' .or. sim%grid_mapping == 'atanh') then
       ! Distance-weighted curvature: zero for pressure linear in physical coordinates.
       hm=dl(direction);hp=dr(direction)
       pressure_curvature=abs(hm*(pressure_plus-pressure_center)-hp*(pressure_center-pressure_minus)) / &

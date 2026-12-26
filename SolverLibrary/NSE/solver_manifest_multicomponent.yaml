@@ -231,6 +231,7 @@ components:
       - docs/parallel/NSE_CUDA.md
       - docs/parallel/NSE_CUFFTMP.md
       - docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md
+      - docs/physics/NSE_TEMPORAL_PLANAR_JET.md
       - docs/physics/NSE_FORCING_TARGET.md
       - docs/physics/NSE_FORCING.md
       - docs/physics/NSE_TRANSPORT.md

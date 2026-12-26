@@ -1,0 +1,44 @@
+# Nagata et al. (2018) の時間発展型圧縮性平面噴流。CPU、MPI 4 rank で短時間の動作確認。
+# 生成後の case.yaml で M_J、格子数、計算時間を変更する。
+# 比較用には下の noise_enabled だけを true に変えて別番号で生成する。
+# 生成済みの場合は各ケースの config/fluctuating_hydrodynamics.yaml で切り替える。
+schema_version: 2
+environment_id: temporal_planar_jet
+
+model:
+  name: nse
+parallel:
+  use_mpi: true
+  use_openmp: false
+  use_cuda: false
+
+models:
+  nse:
+    simulation:
+      scenario: temporal_planar_jet
+      grid: atanh
+      viscosity: sutherland
+      convection: keep6
+      forcing: none
+      # 新方式は delta_r=0.4、スポンジなし。従来の境界とスポンジは characteristic_relaxation で選択。
+      nrbc_formulation: delgado_dejoan_2008
+      fluctuating_hydrodynamics: true  # 熱ゆらぎの有無にかかわらず比較時は true
+      noise_enabled: false  # true で同じ初期擾乱・輸送演算子のまま熱ゆらぎを加える
+    case:
+      label: temporal_planar_jet
+      description: Temporal compressible planar jet
+      project_name: NSEResearch
+
+source:
+  framework_root: "../.."
+destination:
+  root: "~/ResearchRuns"
+  case_index: "~/ResearchRuns/case_index.csv"
+  auto_case_number: true
+  case_number_width: 4
+target:
+  # Windows では windows_gnu_msmpi.yaml を指定する。
+  machine_profile: "ScriptLibrary/BuildSolver/machine_profiles/linux_gnu_mpi.yaml"
+execution:
+  configuration: Release
+  parallel_jobs: 4

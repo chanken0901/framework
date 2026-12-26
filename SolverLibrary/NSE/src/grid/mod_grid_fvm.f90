@@ -2,12 +2,12 @@ module mod_grid_fvm
   use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
   use mod_precision,     only : dp
   use mod_common_config, only : simulation_config
-  use mod_grid_axis, only: grid_axis,build_sinh_axis,prepare_axis_weno
+  use mod_grid_axis, only: grid_axis,build_mapped_axis,prepare_axis_weno
   implicit none
 
   private
 
-  public :: build_uniform_grid
+  public :: build_uniform_grid, jet_sponge_weights
   public :: x_edge, x_cell
   public :: y_edge, y_cell
   public :: z_edge, z_cell
@@ -40,7 +40,7 @@ contains
     integer :: i, j, k
     real(dp) :: dx, dy, dz
 
-    if(trim(sim%grid_mapping)=='sinh') then
+    if(sim%grid_mapping=='sinh'.or.sim%grid_mapping=='atanh') then
       call build_stretched_grid(sim,js,je,ks,ke,periodic)
       return
     end if
@@ -117,9 +117,9 @@ contains
     if(allocated(vol)) error stop 'Grid already allocated'
     ! Global geometry is generated deterministically before selecting local indices.
     ! Wrap periodic axes; mirror widths only at nonperiodic physical boundaries.
-    call build_sinh_axis(sim%nx,g,sim%x_min,sim%x_max,sim%grid_stretch(1),wrap(1),axis_x)
-    call build_sinh_axis(sim%ny,g,sim%y_min,sim%y_max,sim%grid_stretch(2),wrap(2),axis_y)
-    call build_sinh_axis(sim%nz,g,sim%z_min,sim%z_max,sim%grid_stretch(3),wrap(3),axis_z)
+    call build_mapped_axis(sim%grid_mapping,sim%nx,g,sim%x_min,sim%x_max,sim%grid_stretch(1),wrap(1),axis_x)
+    call build_mapped_axis(sim%grid_mapping,sim%ny,g,sim%y_min,sim%y_max,sim%grid_stretch(2),wrap(2),axis_y)
+    call build_mapped_axis(sim%grid_mapping,sim%nz,g,sim%z_min,sim%z_max,sim%grid_stretch(3),wrap(3),axis_z)
     call prepare_axis_weno(axis_x)
     call prepare_axis_weno(axis_y)
     call prepare_axis_weno(axis_z)
@@ -178,5 +178,31 @@ contains
     end if
     sim%dx=dx_min;sim%dy=dy_min;sim%dz=dz_min
   end subroutine
+
+  ! Second-order sponge for the temporal planar jet. A shared face transfer
+  ! across j,j+1, divided by the receiving cell's integration weight. This
+  ! conserves the mapped sum of all five variables (no exterior transfer).
+  function jet_sponge_weights(sim,width,strength,j) result(weights)
+    type(simulation_config), intent(in) :: sim
+    real(dp), intent(in) :: width,strength
+    integer, intent(in) :: j
+    real(dp) :: weights(2), wj, wn, distance, ramp
+    integer :: side,neighbor,face
+    weights=0.0_dp
+    if (width<=0.or.strength<=0) return
+    wj=merge(axis_y%keep6_metric(j),axis_y%width(j),sim%mapped_keep6)
+    do side=1,2
+      neighbor=j+2*side-3
+      if (neighbor<1.or.neighbor>sim%ny) cycle
+      face=min(j,neighbor)
+      distance=min(axis_y%edge(face)-sim%y_min, sim%y_max-axis_y%edge(face))
+      if (distance>=width) cycle
+      ! No transfer across the inner edge of the sponge, even on a coarse mesh.
+      if (min(axis_y%center(face+1)-sim%y_min,sim%y_max-axis_y%center(face))>=width) cycle
+      wn=merge(axis_y%keep6_metric(neighbor),axis_y%width(neighbor),sim%mapped_keep6)
+      ramp=(1.0_dp-distance/width)**2
+      weights(side)=0.25_dp*strength*ramp*min(wj,wn)/wj
+    end do
+  end function jet_sponge_weights
 
 end module mod_grid_fvm

@@ -21,7 +21,7 @@ from case_support.case_configuration import (
     CaseConfigurationError,
     resolve_case_configuration,
 )
-from case_input import CaseInputError, _profile_settings, pending_case_parameters, render_case_input
+from case_input import CaseInputError, _profile_settings, nested, pending_case_parameters, render_case_input
 from environment_options import (
     OPTION_CATEGORIES,
     OptionCatalogError,
@@ -1053,14 +1053,28 @@ def _create_case(
     case_path = cases_root / case_id / "case.yaml"
     if simulation is not None and preserved_case_id is None:
         document = scenario_case(load_yaml(case_path), simulation)
-        if simulation.get("fluctuating_hydrodynamics") and inline_settings is not None:
-            # Only legacy standalone designs embed the extension. Preserve the
-            # editable sidecar and its SI unit comments for the standard workflow.
+        if simulation.get("fluctuating_hydrodynamics"):
             extension_path = case_path.parent / "config/fluctuating_hydrodynamics.yaml"
-            document.pop("extensions")
-            document["physics"]["fluctuating_hydrodynamics"] = load_yaml(extension_path)["config"]
-            extension_path.unlink()
+            overrides = {}
+            if "noise_enabled" in simulation:
+                overrides["config.noise_enabled"] = simulation["noise_enabled"]
+            if simulation.get("nrbc_formulation") == "characteristic_relaxation":
+                for face in ("y_min", "y_max"):
+                    overrides[f"config.boundary_models.{face}"] = "no_external_noise"
+            if overrides:
+                configured = apply_template_overrides(extension_path.read_text(encoding="utf-8"), overrides)
+                extension_path.write_text(configured, encoding="utf-8")
+            if inline_settings is not None:
+                # Only standalone designs embed the extension. Preserve the
+                # editable sidecar and its comments for the standard workflow.
+                document.pop("extensions")
+                document["physics"]["fluctuating_hydrodynamics"] = load_yaml(extension_path)["config"]
+                extension_path.unlink()
         if inline_settings is not None:
+            # A new formulation replaces all template options specific to the other method.
+            selected = nested(inline_settings, "boundary.non_reflecting.formulation")
+            if model == "nse" and selected and selected != nested(document, "boundary.non_reflecting.formulation"):
+                document["boundary"].pop("non_reflecting", None)
             document = merge_mappings(document, inline_settings)
         case_path.write_text(dump_case_yaml(document), encoding="utf-8")
     elif create and model == "nse" and preserved_case_id is None:

@@ -16,7 +16,7 @@ models:
     simulation:
       scenario: taylor_green  # hit、uniform_rest（一様静止）、uniform_flow、衝撃波・読み込み乱流など
       # hit_spectrum: pope  # scenario: hit の初期スペクトル。johnsen（既定）または pope
-      grid: uniform
+      grid: uniform  # temporal_planar_jet の場合は atanh。設定例は environment.temporal_planar_jet.yaml
       viscosity: sutherland
       convection: keep6
       forcing: none

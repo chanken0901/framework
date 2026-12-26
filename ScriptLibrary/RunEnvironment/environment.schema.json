@@ -511,6 +511,7 @@
             "hit",
             "uniform_flow",
             "uniform_rest",
+            "temporal_planar_jet",
             "imported_turbulence",
             "shock_turbulence_interaction",
             "shock_tube_turbulence_interaction",
@@ -521,11 +522,15 @@
         "grid": {
           "enum": [
             "uniform",
-            "sinh"
+            "sinh",
+            "atanh"
           ]
         },
         "hit_spectrum": {
           "enum": ["johnsen", "pope"]
+        },
+        "nrbc_formulation": {
+          "enum": ["delgado_dejoan_2008", "characteristic_relaxation"]
         },
         "viscosity": {
           "enum": [
@@ -551,6 +556,18 @@
         },
         "fluctuating_hydrodynamics": {
           "type": "boolean"
+        },
+        "noise_enabled": {
+          "type": "boolean"
+        }
+      },
+      "dependentSchemas": {
+        "nrbc_formulation": {
+          "properties": { "scenario": { "const": "temporal_planar_jet" } }
+        },
+        "noise_enabled": {
+          "required": ["fluctuating_hydrodynamics"],
+          "properties": { "fluctuating_hydrodynamics": { "const": true } }
         }
       },
       "if": { "required": ["hit_spectrum"] },

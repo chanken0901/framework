@@ -4,6 +4,7 @@
 
 新しいFrameWorkから生成・更新した実行環境のルートで実行する。
 保存形式は `output.format: slf` のままでよい。`NSEGRID1`格子情報を含む新しいSLFが対象。
+格子写像は `sinh` と `atanh` のどちらにも対応し、異なる写像を持つ rank ファイルの混在を検出する。
 等間隔格子の従来の操作・VTI出力は変更しない。
 
 Windows PowerShell:

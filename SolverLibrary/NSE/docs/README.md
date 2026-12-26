@@ -20,6 +20,7 @@
 
 - [粘性・熱伝導：Sutherlandの既定値と温度の単位](physics/NSE_TRANSPORT.md)
 - [揺らぎ拡張：周期／無反射、外部雑音なし／輸送熱浴](physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)
+- [時間発展型圧縮性平面噴流と熱ゆらぎの比較](physics/NSE_TEMPORAL_PLANAR_JET.md)
 - [HITと分散FFT](physics/NSE_HIT_DISTRIBUTED_FFT.md)
 - [Forcing](physics/NSE_FORCING.md)／[ターゲットの指定](physics/NSE_FORCING_TARGET.md)
 - [保存乱流の読み込み・配置](physics/NSE_IMPORTED_TURBULENCE.md)

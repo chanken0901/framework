@@ -2,7 +2,7 @@ program main_grid_preview
   use mod_precision, only: dp
   use mod_common_config, only: simulation_config
   use mod_input_reader, only: read_common_input
-  use mod_grid_axis, only: grid_axis,build_sinh_axis
+  use mod_grid_axis, only: grid_axis,build_mapped_axis
   implicit none
   type(simulation_config) :: sim
   type(grid_axis) :: axis
@@ -19,7 +19,7 @@ program main_grid_preview
   if(ios/=0) error stop 'Cannot create grid preview (existing file?)'
   write(out,'(a)') 'axis,cell,left_edge,right_edge,center,width'
   do d=1,3
-    call build_sinh_axis(n(d),sim%nghost,lower(d),upper(d),strength(d),.false.,axis)
+    call build_mapped_axis(sim%grid_mapping,n(d),sim%nghost,lower(d),upper(d),strength(d),.false.,axis)
     do i=1,n(d)
       write(out,'(i0,",",i0,4(",",es24.16))') d,i,axis%edge(i-1),axis%edge(i),axis%center(i),axis%width(i)
     end do

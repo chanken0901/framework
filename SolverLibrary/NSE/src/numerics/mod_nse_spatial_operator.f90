@@ -12,6 +12,7 @@ module mod_nse_spatial_operator
     viscous_required_ghost_cells
   use mod_nse_forcing, only : add_nse_forcing_rhs, validate_nse_forcing
   use mod_nse_fluctuating, only : validate_fh, add_fh_transport
+  use mod_nse_nrbc, only : apply_nrbc_y_rhs
   implicit none
   private
 
@@ -73,6 +74,13 @@ contains
     end do
     !$OMP END DO
 
+    ! Consume y faces while available. Paired transport also provides
+    ! the normal deterministic stress and heat flux at both y boundaries.
+    if (nse%boundary_nrbc_formulation=='delgado_dejoan_2008') then
+      if (nse%fh_enabled) call add_fh_transport(q,rhs,sim,nse,js,je,ks,ke)
+      call apply_nrbc_y_rhs(q,rhs,fface,sim,nse,js,je,ks,ke)
+    end if
+
     call compute_convective_flux(q, fface, 3, sim, nse, js, je, ks, ke)
     !$OMP DO collapse(2) schedule(static)
     do k = ks, ke
@@ -89,7 +97,8 @@ contains
     !$OMP END DO
 
     if (nse%fh_enabled) then
-      call add_fh_transport(q, rhs, sim, nse, js, je, ks, ke)
+      if (nse%boundary_nrbc_formulation/='delgado_dejoan_2008') &
+        call add_fh_transport(q, rhs, sim, nse, js, je, ks, ke)
     else
       call add_viscous_rhs(q, rhs, sim, nse, js, je, ks, ke)
     end if

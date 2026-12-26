@@ -4,6 +4,7 @@
 |---|---|
 | 実行環境を作る | [環境設計書](environment.yaml)を編集し、[prepare_environment.py](prepare_environment.py)で生成する |
 | 生成したケースの条件を変える | 生成先の `cases/<case_id>/case.yaml` を編集し、`python tools/run_case.py --prepare` で入力を更新する。[ケース設定の仕様](docs/CASE_CONFIGURATION.md) |
+| 時間発展型平面噴流で熱ゆらぎの有無を比較する | [噴流の設計書](environment.temporal_planar_jet.yaml)で `nrbc_formulation` を選ぶ。[境界の設定](docs/CASE_CONFIGURATION.md#平面噴流の無反射境界)と[計算・検証手順](../../SolverLibrary/NSE/docs/physics/NSE_TEMPORAL_PLANAR_JET.md) |
 | ケース生成の仕組みを変更する | [生成処理](generation/)と[モデル別ひな型](case_templates/) |
 | 入力の検証やプロファイル選択を変更する | [ケース処理](case_support/)と[ソルバー入力への変換](case_input.py) |
 
@@ -30,7 +31,8 @@
 `case_templates/nse_fluctuating.yaml`は生成時の差分定義で、生成後は自己完結した通常のcase.yamlになる。
 詳細は[揺らぎと既存機能の関係](../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照。
 CPU MPI/OpenMPおよびGPU常駐CUDA／MPI＋CUDA・周期／無反射境界・固定／可変dtに対応。
-無反射面の外部雑音なし／輸送熱浴を拡張YAMLで選ぶ。音響散逸の補償雑音は未実装。
+従来の特性緩和境界では拡張YAMLで外部雑音なし／輸送熱浴を選ぶ。平面噴流で既定の
+`delgado_dejoan_2008` は、揺らぎ拡張を有効にするときに y 両端の輸送熱浴を必要とする。
 CUDA用設計書は`../legacy/RunEnvironment/environment.nse_fluctuating.cuda.yaml`。`parallel.use_mpi: true`でMPI＋CUDAを選択する。
 有効時には専用の揺動散逸整合輸送演算子を使う（通常の六次精度粘性ではない）。
 物理量の設定と精度上の制約は[LLNS仕様書](../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md)を参照。

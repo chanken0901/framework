@@ -86,7 +86,7 @@ contains
       end do
       left_characteristic(characteristic) = &
         reconstruct_weno5z_left(characteristic_stencil)
-      if(sim%grid_mapping=='sinh') then
+      if(sim%grid_mapping=='sinh'.or.sim%grid_mapping=='atanh') then
         select case(direction)
         case(1)
           left_characteristic(characteristic)=reconstruct_nonuniform_left(characteristic_stencil,axis_x%weno_left(i))
@@ -105,7 +105,7 @@ contains
       end do
       right_characteristic(characteristic) = &
         reconstruct_weno5z_right(characteristic_stencil)
-      if(sim%grid_mapping=='sinh') then
+      if(sim%grid_mapping=='sinh'.or.sim%grid_mapping=='atanh') then
         select case(direction)
         case(1)
           right_characteristic(characteristic)=reconstruct_nonuniform_left(characteristic_stencil(5:1:-1),axis_x%weno_right(i))

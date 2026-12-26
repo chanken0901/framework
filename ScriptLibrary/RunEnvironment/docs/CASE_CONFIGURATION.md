@@ -108,11 +108,60 @@ config:
 
 ## 3. 機能別の設定例
 
-熱ゆらぎを使う場合だけ、`config/fluctuating_hydrodynamics.yaml` の `config.reference` に設定された基準密度、基準長さ、比気体定数の既定値を確認する。[ゆらぎの設定例と単位](../../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md#設定)を参照する。
+[時間発展型平面噴流](../../../SolverLibrary/NSE/docs/physics/NSE_TEMPORAL_PLANAR_JET.md)では
+`physics.nse.mach_number`、`flow.temporal_planar_jet`、`grid`、`time` を両ケースで揃える。
+`config/fluctuating_hydrodynamics.yaml` の `config.reference: temporal_planar_jet` は基準量を自動算定する。
+熱ゆらぎの有無は `config.enabled: true` のまま `config.noise_enabled` で切り替える。
+
+その他の計算で熱ゆらぎを使う場合だけ、`config/fluctuating_hydrodynamics.yaml` の `config.reference` に設定された基準密度、基準長さ、比気体定数の既定値を確認する。[ゆらぎの設定例と単位](../../../SolverLibrary/NSE/docs/physics/NSE_FLUCTUATING_HYDRODYNAMICS.md#設定)を参照する。
 
 多成分・輸送・反応・面別境界の詳細例とStage対応表は
 [拡張設定のサンプル](CASE_CONFIGURATION_EXAMPLES.md)へ分離した。
 完全なひな型は[case_templates/](../case_templates/)を参照する。
+
+### 平面噴流の無反射境界
+
+[平面噴流の設計書](../environment.temporal_planar_jet.yaml)では Delgado-Buscalioni と Dejoan（2008）の音響無反射境界を使う。
+この方式には粘性を含む単成分NSE（`nv: 5`、正の Reynolds 数、`viscous_scheme: central6` または `fv2`）を使い、x と z を周期、y 両端を無反射にする。
+噴流では両面とも静止周囲流を参照する。生成済みケースの境界を変更するには、`case.yaml` の `boundary` を次のように置き換える。
+
+```yaml
+boundary:
+  faces:
+    x_min: {type: periodic}
+    x_max: {type: periodic}
+    y_min: {type: non_reflecting, reference_state: ambient}
+    y_max: {type: non_reflecting, reference_state: ambient}
+    z_min: {type: periodic}
+    z_max: {type: periodic}
+  reference_states:
+    ambient: {source: temporal_planar_jet.ambient}
+  non_reflecting:
+    formulation: delgado_dejoan_2008
+    delta_r: 0.4
+```
+
+`delta_r` には正の有限値を指定する。省略時は 0.4。境界単独で比較できるように、
+`flow.temporal_planar_jet` の `sponge_width` と `sponge_strength` をともに 0 にする。
+
+揺らぎ拡張を有効にする場合は `viscous_scheme: central6` とし、
+`config/fluctuating_hydrodynamics.yaml` の `config` 内で次の設定を使う。
+`noise_enabled: false` の比較ケースでも両面の設定を保つ。
+
+```yaml
+  boundary_models:
+    y_min: thermal_reservoir
+    y_max: thermal_reservoir
+```
+
+熱雑音を有効にしたときは輸送熱浴の確率応力と確率熱流束を使う。境界専用の乱数は追加しない。
+この実装は3次元セル中心配置なので、熱平衡での分散は別途検証が必要。
+
+従来方式に戻す場合は `boundary.non_reflecting` の中を
+`formulation: characteristic_relaxation`、`relaxation_strength: 0.1`、`length_scale: auto` に置き換え、`delta_r` を削除する。
+既存の `case.yaml` で `formulation` を省略している場合も従来方式になる。
+従来の噴流例と同じ条件にするには、スポンジ幅を 8、強さを 0.2 に戻し、揺らぎ拡張を使う場合は y 両端を `no_external_noise` にする。
+変更後は次節の手順で入力を再生成する。
 
 ## 4. 編集と入力再生成
 

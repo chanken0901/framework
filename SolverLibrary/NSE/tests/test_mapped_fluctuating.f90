@@ -11,20 +11,36 @@ program test_mapped_fluctuating
   real(dp) :: q(1-g:n+g,1-g:n+g,1-g:n+g,5),rhs(1-g:n+g,1-g:n+g,1-g:n+g,5)
   real(dp) :: w(n,n,n,3),weight(n,n,n),probe(n,n,n),h(3),x,u(3),work,thermal_work
   real(dp) :: dt,expected,variance,average,projection,tvar,tavg,tp,beta,pi
-  integer :: i,j,k,v,t,mode,bc
+  integer :: i,j,k,v,t,mode,bc,first_bc,last_bc
+  character(16) :: mapping
+  logical :: jet
+  call get_command_argument(1,mapping)
+  jet=mapping=='atanh'
   sim%nx=n;sim%ny=n;sim%nz=n;sim%nghost=g;sim%grid_mapping='sinh'
   sim%grid_stretch=[.4_dp,1._dp,1.5_dp];sim%mapped_keep6=.true.
+  first_bc=0;last_bc=4
+  if(jet) then
+    ! Small operator test at the paper aspect ratio. Include only the two
+    ! open-y cases (no external flux, thermal reservoir), with x,z periodic.
+    sim%grid_mapping='atanh';sim%grid_stretch=[0._dp,4._dp,0._dp]
+    sim%x_min=-6;sim%x_max=6;sim%y_min=-15;sim%y_max=15;sim%z_min=-3;sim%z_max=3
+    first_bc=1;last_bc=2
+  end if
   call update_derived_config(sim)
-  call build_stretched_grid(sim,1,n,1,n,[.false.,.false.,.false.])
+  call build_stretched_grid(sim,1,n,1,n,[jet,.false.,jet])
   nse%viscosity_model='constant'; nse%fh_enabled=.true.;nse%fh_boltzmann_number=1.e-5_dp;nse%reynolds=100
   nse%viscous_scheme='central6';dt=.001_dp;beta=nse%fh_boltzmann_number;pi=acos(-1._dp)
   do mode=0,1
     sim%mapped_keep6=mode==1
-    do bc=0,4
+    do bc=first_bc,last_bc
     nse%boundary_face_type='periodic';nse%fh_boundary_model=0
     nse%boundary_reference_rho=1;nse%boundary_reference_p=1;nse%boundary_reference_velocity=0
     if(bc>0) nse%boundary_face_type='non_reflecting'
     if(bc==2) nse%fh_boundary_model=1
+    if(jet) then
+      nse%boundary_face_type([1,2,5,6])='periodic'
+      nse%fh_boundary_model([1,2,5,6])=0
+    end if
     if(bc==3) nse%fh_boundary_model=[0,1,1,0,0,1]
     if(bc==4) then
       nse%boundary_face_type(3:6)='periodic';nse%fh_boundary_model(1:2)=1

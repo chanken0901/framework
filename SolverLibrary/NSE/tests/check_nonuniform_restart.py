@@ -41,7 +41,9 @@ def assemble(directory, step):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpu", type=Path, required=True)
-    parser.add_argument('--uniform', action='store_true', help='Test direct historical uniform rank SLFs')
+    grid = parser.add_mutually_exclusive_group()
+    grid.add_argument('--uniform', action='store_true', help='Test direct historical uniform rank SLFs')
+    grid.add_argument('--atanh', action='store_true', help='Test atanh instead of sinh mapped SLFs')
     parser.add_argument('--viscous-scheme', choices=['central6','fv2'], default='central6')
     parser.add_argument("--cuda", type=Path)
     parser.add_argument("--mpi", type=Path)
@@ -50,7 +52,7 @@ def main():
     parser.add_argument("--work-dir", type=Path, required=True)
     args = parser.parse_args()
     if args.uniform and args.viscous_scheme=='fv2':
-        parser.error('fv2 requires grid_mapping=sinh; omit --uniform')
+        parser.error('fv2 requires a mapped grid; omit --uniform')
     commands = {"cpu": [str(args.cpu.resolve())]}
     if args.cuda:
         commands["cuda"] = [str(args.cuda.resolve())]
@@ -69,6 +71,8 @@ def main():
     template = template.replace("viscous_scheme='fv2'", f"viscous_scheme='{args.viscous_scheme}'")
     if args.uniform:
         template = template.replace("grid_mapping='sinh', grid_stretch=0.4,1.0,1.5", "grid_mapping='uniform'")
+    elif args.atanh:
+        template = template.replace("grid_mapping='sinh'", "grid_mapping='atanh'")
 
     def run(name, command, text, error=None):
         folder = work / name
@@ -136,7 +140,9 @@ def main():
         if boundary == "periodic":
             snapshot = next(sources["cpu"].glob("field_000002*.slf"))
             restart = text.replace("&simulation", f"&simulation\n restart_file='{snapshot.as_posix()}'")
+            mapping, other = ('atanh', 'sinh') if args.atanh else ('sinh', 'atanh')
             for name, altered, error in (
+                ("mapping", restart.replace(f"grid_mapping='{mapping}'", f"grid_mapping='{other}'"), "grid mapping mismatch"),
                 ("stretch", restart.replace("0.4,1.0,1.5", "0.5,1.0,1.5"), "bounds/stretch mismatch"),
                 ("norm", restart.replace("hybrid_smooth_scheme='keep6'", "hybrid_smooth_scheme='keep2'")
                  .replace("viscous_scheme='central6'", "viscous_scheme='fv2'"), "integration norm mismatch"),

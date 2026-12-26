@@ -247,6 +247,8 @@ contains
     type(simulation_config), intent(in) :: sim
     type(nse_config), intent(in) :: nse
 
+    if (nse%boundary_nrbc_formulation/='characteristic_relaxation') &
+      error stop 'Nonreflecting formulations require the runtime boundary build'
     if (trim(adjustl(nse%boundary_condition)) /= boundary_scheme_name()) then
       write(*,'(A,A,A,A)') 'ERROR: executable contains boundary scheme "', &
         boundary_scheme_name(), '", but input requested "', &
